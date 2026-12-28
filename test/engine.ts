@@ -237,6 +237,23 @@ async function videos() {
     ['speed 2x, 0.25x, no pitch', async () => { near((await info((await job('speed', src, { factor: 2 })).path)).duration, 3, 0.1); near((await info((await job('speed', mov, { factor: 0.25 })).path)).duration, 8, 0.3); near((await info((await job('speed', src, { factor: 4, keepPitch: false })).path)).duration, 1.5, 0.1); await job('speed', silent, { factor: 1.5 }) }],
     ['rotate and flip', async () => { const r = await job('rotate', src, { steps: ['right'] }); const i = await info(r.path); eq([i.width, i.height], [720, 1280]); await job('rotate', webm, { steps: ['half', 'fliph'] }) }],
     ['mute is lossless', async () => { for (const f of [src, mov, mkv, webm, avi]) { const r = await job('mute', f, {}); eq((await info(r.path)).acodec, undefined) } await rejects('mute', silent, {}, /no audio/) }],
+    ['colors stay as the preview shows them', async () => {
+      // What Chromium shows for this red, measured in the app's own window. HD and VP9 are read one way, small H.264 the other.
+      const HD = [213, 73, 37], SD = [201, 61, 40], said: string[] = []
+      const px = async (b: Buffer | string) => [...(await sharp(b).removeAlpha().raw().toBuffer()).subarray(0, 3)]
+      const same = async (n: string, got: number[], want: number[], most = 4) => { const d = Math.max(...got.map((v, i) => Math.abs(v - want[i]))); if (d > most) said.push(`${n} ${got} instead of ${want}`) }
+      const first = async (f: string) => { await fs.writeFile(f + '.png', (await ff('-i', f, '-frames:v', '1', '-c:v', 'png', '-f', 'image2pipe', 'pipe:1')).stdout); return px(f + '.png') }
+      await Promise.all(([['1280x720', 'mp4', HD, '-c:v', 'libx264'], ['640x360', 'mp4', SD, '-c:v', 'libx264'], ['640x360', 'webm', HD, '-c:v', 'libvpx-vp9', '-deadline', 'realtime'], ['1280x720', 'mkv', SD, '-c:v', 'libx264', '-colorspace', 'smpte170m']] as [string, string, number[], ...string[]][]).map(async ([size, ext, want, ...codec], i) => {
+        const f = path.join(S, `red${i}.${ext}`), n = `${size} ${ext}`; await ff('-f', 'lavfi', '-i', `color=c=0xC83C28:s=${size}:r=10:d=1,format=yuv420p`, ...codec, f)
+        const s = await probe(f); if (i < 3) ok(s.matrix, n + ' already says its colors')
+        await same(n + ' resize', await first((await job('resize', f, { mode: 'percent', percent: 50 })).path), want)
+        await same(n + ' frame', await px((await job('extract', f, { what: 'frame', time: 0.3 })).path), want)
+        await same(n + ' gif', await px((await job('gif', f, { width: 200, fps: 5 })).path), want, 6) // a GIF rounds its few colors
+        const p = await proxy(f, ctx()); eq((await probe(p)).matrix, undefined, n + ' preview copy does not say its colors'); await same(n + ' preview copy', await first(p), want)
+        await same(n + ' timeline', await px(Buffer.from((await filmstrip(f, 1))[0].split(',')[1], 'base64')), want)
+      }))
+      ok(!said.length, said.join('; '))
+    }],
     ['filmstrip and proxy', async () => { eq((await filmstrip(src, 8)).filter(Boolean).length, 8); eq((await info(await proxy(mkv, ctx()))).vcodec, 'h264') }],
     ['odd sizes and old containers re-encode', async () => { await decodes((await job('rotate', tall, { steps: ['left'] })).path); ok((await job('edit', wmv, NEUTRAL)).path.endsWith('.mp4'), 'mp4'); await decodes((await job('trim', avi, { start: 0.5, end: 1.5 })).path) }],
     ['progress is real and rises', async () => { const seen: number[] = []; await runJob({ op: 'compress', files: [src], params: { quality: 50, codec: 'hevc' }, dest: { dir: O } }, { ...ctx(), progress: (f) => seen.push(f) }); ok(seen.length >= 3 && seen.every((v, i) => !i || v >= seen[i - 1]) && seen.at(-1) === 1, JSON.stringify(seen.slice(0, 9))); return `${seen.length} updates` }],

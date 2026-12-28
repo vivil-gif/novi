@@ -11,6 +11,7 @@ import { cropRect, targetSize } from './image'
 export interface VSource {
   path: string; format: string; width: number; height: number; duration: number; fps: number
   vcodec: string; acodec?: string; hdr: boolean; bitrate: number; size: number; vfr: boolean
+  matrix?: string // how to read the colors when the file does not say
 }
 
 function container(ext: string, name: string) {
@@ -38,12 +39,16 @@ export async function probe(file: string): Promise<VSource> {
     const t = [...r.err.matchAll(/time=(\d+):(\d+):([\d.]+)/g)].pop()
     if (t) duration = +t[1] * 3600 + +t[2] * 60 + +t[3]
   }
+  // Many files do not say how their colors are stored. Chromium, which shows the preview, then goes by codec and height, while FFmpeg always
+  // takes the rule for small old video, which shifts the colors of HD. Both have to read the same file the same way.
+  const says = v.color_space && !['unknown', 'unspecified', 'reserved'].includes(v.color_space)
+  const matrix = says || !/^(yuv|nv|p0)/.test(v.pix_fmt ?? '') ? undefined : ['vp9', 'av1'].includes(v.codec_name) || v.height >= 720 ? 'bt709' : 'smpte170m'
   const size = Number(j.format.size)
   const avg = ratio(v.avg_frame_rate), r = ratio(v.r_frame_rate)
   return {
     path: file, format: container(extOf(file), j.format.format_name), width: rot ? h : w, height: rot ? w : h, duration,
     fps: avg || r || 30, vfr: !!avg && !!r && Math.abs(avg - r) / r > 0.02, vcodec: v.codec_name, acodec: a?.codec_name,
-    hdr: ['smpte2084', 'arib-std-b67'].includes(v.color_transfer), size, bitrate: duration ? (size * 8) / duration : 0,
+    hdr: ['smpte2084', 'arib-std-b67'].includes(v.color_transfer), size, bitrate: duration ? (size * 8) / duration : 0, matrix,
   }
 }
 
@@ -75,6 +80,8 @@ const audioCodec = (e: Enc) => {
   return e.format === 'webm' ? ['-c:a', 'libopus', '-b:a', k] : e.format === 'avi' ? ['-c:a', 'libmp3lame', '-b:a', k] : ['-c:a', 'aac', '-b:a', k]
 }
 
+/** The first step for every picture taken from a video: the right colors and square pixels. */
+const upright = (s: VSource) => (s.matrix ? `setparams=colorspace=${s.matrix},` : '') + 'scale=iw*sar:ih,setsar=1'
 const TONEMAP = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p'
 
 interface Job {
@@ -100,7 +107,7 @@ async function render(s: VSource, j: Job, tmp: string, ctx: Ctx) {
   const vf = [...(j.vf ?? [])]
   if (!j.copy) {
     if (s.hdr) { vf.unshift(TONEMAP); ctx.warn('This HDR video was converted to standard dynamic range.') }
-    vf.unshift('scale=iw*sar:ih,setsar=1')
+    vf.unshift(upright(s))
     vf.push('scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709') // 4:2:0 needs even sides
   }
   const inputs = [...(j.pre ?? []), '-i', s.path, ...(j.extraInputs ?? [])]
@@ -212,7 +219,7 @@ async function makeGif(s: VSource, p: GifParams, tmp: string, ctx: Ctx) {
   // Only playing backwards has to hold every frame at once.
   if (g.play !== 'forward' && g.frames * g.width * g.height * 1.5 > 1.5e9) throw new UserError('That is too much to play backwards. Pick a shorter part or a smaller size.')
   const input = ['-ss', g.start.toFixed(3), '-t', (g.end - g.start).toFixed(3), '-i', s.path]
-  const base = `scale=iw*sar:ih,setsar=1,${s.hdr ? TONEMAP + ',' : ''}setpts=(PTS-STARTPTS)/${g.speed},fps=${g.fps.toFixed(3)},scale=${g.width}:${g.height}:flags=lanczos`
+  const base = `${upright(s)},${s.hdr ? TONEMAP + ',' : ''}setpts=(PTS-STARTPTS)/${g.speed},fps=${g.fps.toFixed(3)},scale=${g.width}:${g.height}:flags=lanczos`
   const moves = { forward: '', backward: ',reverse', boomerang: ',split[f][r];[r]trim=start_frame=1,setpts=PTS-STARTPTS,reverse,trim=start_frame=1,setpts=PTS-STARTPTS[b];[f][b]concat=n=2:v=1' }[g.play]
   const palette = await tmpFile('png')
   try {
@@ -257,7 +264,7 @@ const extract: Op = async (s, p, dest, ctx) => {
   if (p.what === 'frame') {
     const t = Math.min(Math.max(0, p.time ?? 0), Math.max(0, s.duration - 1 / s.fps))
     const fmt = p.format ?? 'png'
-    const vf = ['scale=iw*sar:ih,setsar=1', ...(s.hdr ? [TONEMAP] : [])].join(',')
+    const vf = [upright(s), ...(s.hdr ? [TONEMAP] : [])].join(',')
     let out = Buffer.alloc(0)
     for (const back of [0, 0.15, 0.6, 2]) { // the audio track can outlast the last picture
       const r = await run(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-ss', Math.max(0, t - back).toFixed(3), '-i', s.path, '-frames:v', '1', '-vf', vf, '-c:v', 'png', '-f', 'image2pipe', 'pipe:1'], { signal: ctx.signal })
@@ -355,7 +362,7 @@ export async function runVideo(op: string, file: string, params: any, dest: Dest
 }
 
 async function grab(s: VSource, t: number, w: number) {
-  const { out } = await run(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-ss', t.toFixed(3), '-i', s.path, '-frames:v', '1', '-vf', `scale=iw*sar:ih,setsar=1${s.hdr ? ',' + TONEMAP : ''},scale=${w}:-2`, '-c:v', 'mjpeg', '-q:v', '3', '-f', 'image2pipe', 'pipe:1'])
+  const { out } = await run(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-ss', t.toFixed(3), '-i', s.path, '-frames:v', '1', '-vf', `${upright(s)}${s.hdr ? ',' + TONEMAP : ''},scale=${w}:-2:out_color_matrix=bt601:out_range=full`, '-c:v', 'mjpeg', '-q:v', '3', '-f', 'image2pipe', 'pipe:1'])
   return out
 }
 
@@ -383,8 +390,8 @@ export async function filmstrip(file: string, count: number) {
 /** A small H.264 copy for previewing codecs the window cannot play itself. */
 export async function proxy(file: string, ctx: Ctx) {
   const s = await probe(file), out = await tmpFile('mp4')
-  const vf = `scale=iw*sar:ih,setsar=1${s.hdr ? ',' + TONEMAP : ''},scale='if(gt(iw,ih),min(960,iw),-2)':'if(gt(iw,ih),-2,min(960,ih))',scale=trunc(iw/2)*2:trunc(ih/2)*2`
-  try { await ff(['-i', file, '-map', '0:v:0', '-map', '0:a:0?', '-vf', vf, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '26', '-g', '30', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-movflags', '+faststart', '-f', 'mp4', out], s.duration, ctx) }
+  const vf = `${upright(s)}${s.hdr ? ',' + TONEMAP : ''},scale='if(gt(iw,ih),min(960,iw),-2)':'if(gt(iw,ih),-2,min(960,ih))',scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709`
+  try { await ff(['-i', file, '-map', '0:v:0', '-map', '0:a:0?', '-vf', vf, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '26', '-g', '30', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-movflags', '+faststart', '-f', 'mp4', out], s.duration, ctx) }
   catch (e) { await fs.rm(out, { force: true }); throw e }
   return out
 }

@@ -28,8 +28,8 @@ function Hold($name) {
 }
 Hold 'a held file'
 Start-Sleep 1
-$f = New-Object Windows.Forms.Form; $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.TopMost = $true; $said.Clear(); $f.Show(); $f.Activate()
-$t = [Diagnostics.Stopwatch]::StartNew(); while ($t.ElapsedMilliseconds -lt 6000 -and -not ($said -match '"game":true')) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
-Say ([bool]($said -match '"game":true')) 'a full-screen window is noticed'; $f.Close(); [Windows.Forms.Application]::DoEvents(); [void][M]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle); Start-Sleep -Milliseconds 400
+# In its own program: the helper is told that this one is NOVI, whose own windows never count.
+$said.Clear(); $f = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-STA', '-Command', "Add-Type -AssemblyName System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.FormBorderStyle = 'None'; `$f.StartPosition = 'Manual'; `$f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; `$f.TopMost = `$true; `$f.Add_Shown({ `$f.Activate() }); [Windows.Forms.Application]::Run(`$f)"
+Say (Wait-Said '"game":true' 25000) "a full-screen window is noticed; it said: $($said -join ' ')"; Stop-Process $f.Id; [void][M]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle); Start-Sleep -Milliseconds 400
 Hold 'a file held right after it'
 $h.StandardInput.Close(); if (-not $h.WaitForExit(3000)) { $h.Kill() }

@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ['engine', 'app image', 'app video', 'app wheel', 'app hold', 'app arabic', 'app update', 'app rest']
+        suite: ['engine', 'app image', 'app video', 'app wheel', 'app hold', 'app arabic', 'app update', 'app rest', 'app game']
     name: ${{ matrix.suite }}
     runs-on: windows-2025
     timeout-minutes: 30
