@@ -6,7 +6,8 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import os from 'node:os'
 import * as engine from './engine'
-import { DEFAULT_SETTINGS, type FileInfo, type JobRequest, type JobResult, type Settings } from '../shared/types'
+import { startUpdates, updates, updateState } from './update'
+import { DEFAULT_SETTINGS, type FileInfo, type JobRequest, type JobResult, type Settings, type UpdateState } from '../shared/types'
 import { IMAGE_EXTS, VIDEO_EXTS, kindOf } from '../shared/formats'
 import { setLang, t } from '../shared/i18n'
 import { theme } from '../shared/themes'
@@ -344,15 +345,15 @@ async function openEditor(tool: string, files: FileInfo[], preset?: any, held?: 
 /** Windows may refuse focus to a program that was not in front, so at least make sure the window is on top. */
 function front(w: BrowserWindow) { w.setAlwaysOnTop(true); w.show(); w.focus(); w.setAlwaysOnTop(false); w.moveTop() }
 
-function openSettings() {
+function openSettings(room?: string) {
   if (process.windowsStore) void storeStartup('get')
-  if (settingsWin) { settingsWin.show(); settingsWin.focus(); return }
+  if (settingsWin) { settingsWin.show(); settingsWin.focus(); if (room) settingsWin.webContents.send('room', room); return }
   settingsWin = new BrowserWindow({
     width: 940, height: 700, minWidth: 420, minHeight: 420, show: false, maximizable: false, backgroundColor: theme(settings.theme).bg, title: t('NOVI settings'), icon: iconPath(),
     titleBarStyle: 'hidden', titleBarOverlay: bar(), webPreferences: web,
   })
   harden(settingsWin)
-  settingsWin.loadURL('novi://app/settings.html')
+  settingsWin.loadURL('novi://app/settings.html' + (room ? '#' + room : ''))
   settingsWin.once('ready-to-show', () => settingsWin?.show())
   settingsWin.on('closed', () => { settingsWin = null; syncBadge() })
 }
@@ -362,12 +363,14 @@ const iconPath = () => path.join(__dirname, 'icon.ico')
 function createTray() {
   tray = new Tray(nativeImage.createFromPath(iconPath()))
   trayMenu()
-  tray.on('click', openSettings)
+  tray.on('click', () => openSettings())
 }
 function trayMenu() {
   tray?.setToolTip(t('NOVI: click for settings'))
+  const u = updateState(), fresh = u?.version && u.status !== 'installing'
   tray?.setContextMenu(Menu.buildFromTemplate([
-    { label: t('Settings'), click: openSettings },
+    ...(fresh ? [{ label: t(`Update to NOVI ${u.version}`), click: () => openSettings('update') }, { type: 'separator' as const }] : []),
+    { label: t('Settings'), click: () => openSettings() },
     { type: 'separator' },
     { label: t('Open NOVI'), click: () => showWheel('center') },
     { label: t('Open files…'), click: async () => { const f = await pickFiles(); if (f.length) openFiles(f, { at: 'center' }) } },
@@ -492,10 +495,12 @@ function wire() {
     if (f.length) openFiles(f); else { await showWheel(); wheel?.webContents.send('toast', 'Nothing is selected in File Explorer. Select images or videos there first.') }
   })
   h('open-tool', async (_e, tool, files, preset, held) => { try { await openEditor(tool, files, preset, held) } catch (e) { await showWheel('cursor'); throw e } })
-  h('open-settings', openSettings)
+  h('open-settings', () => openSettings())
   h('editor-init', () => editorInit && { ...editorInit, settings: settingsView() })
   h('editor-close', () => { const back = editorInit && !editorInit.held; editor?.destroy(); if (back) showWheel('center') })
   h('settings-get', settingsView)
+  h('updates', (_e, what) => updates(what))
+  h('get-novi', () => shell.openExternal('https://novihere.com/'))
   h('settings-set', (_e, patch) => saveSettings(patch))
   h('run', (e, req: JobRequest) => runJob(req, !!editor && e.sender === editor.webContents))
   h('cancel-job', () => { if (job) engine.cancel(job.id) })
@@ -581,6 +586,21 @@ function serve() {
     })
   })
 }
+/** Keeps the settings window and the tray up to date, and announces each new version once. */
+let trayVersion: string | undefined
+function onUpdate(u: UpdateState) {
+  settingsWin?.webContents.send('update', u)
+  if (trayVersion !== u.version) { trayVersion = u.version; trayMenu() }
+  if (u.status !== 'available' || !u.version || settings.updateTold === u.version) return
+  saveSettings({ updateTold: u.version })
+  if (!settingsWin?.isFocused()) say(t(`NOVI ${u.version} is here!`), t(u.installed ? 'Click me and I update myself.' : 'Click me to see it.'))
+}
+function say(title: string, body: string) {
+  if (!Notification.isSupported()) return
+  const n = new Notification({ title, body, icon: iconPath() })
+  n.on('click', () => openSettings('update'))
+  n.show()
+}
 
 // ---------------------------------------------------------------- lifecycle
 
@@ -607,9 +627,12 @@ app.whenReady().then(async () => {
   loadSettings(); if (process.windowsStore) void storeStartup('get')
   session.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(false))
   serve(); wire(); createTray(); createWheel(); startHelper(); syncTarget(); bindShortcut()
+  startUpdates({ changed: onUpdate, auto: () => settings.updates, busy: () => !!(job || editor) })
+  const updated = process.argv.includes('--updated') // the updater opened NOVI again
+  if (updated) say(t(`I’m NOVI ${app.getVersion()} now!`), t('All fresh, and your settings are right where you left them.'))
   const files = argFiles(process.argv)
   if (files.length) openFiles(files, { at: 'center' })
-  else if (!process.argv.includes('--hidden')) showWheel('center')
+  else if (!updated && !process.argv.includes('--hidden')) showWheel('center')
 })
 app.on('window-all-closed', () => {}) // lives in the tray until Quit
 app.on('before-quit', () => { quitting = true })

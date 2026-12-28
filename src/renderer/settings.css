@@ -39,11 +39,14 @@ h2 { font-size: 23px; font-weight: 700; line-height: 1.25; text-wrap: balance; }
 .themes button { display: grid; gap: 5px; justify-items: center; padding: 5px 5px 6px; border-radius: 15px; font-size: 13.5px; font-weight: 600; line-height: 1.3; color: var(--soft); transition: color .15s; } .themes button:hover { color: var(--text); }
 .themes button[aria-pressed=true] { color: var(--text); box-shadow: 0 0 0 2.5px var(--pick); }
 .themes i { width: 100%; height: 46px; border-radius: 11px; display: flex; align-items: center; justify-content: center; gap: 7px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); } .themes b { width: 20px; height: 20px; border-radius: 50%; }
+.fresh { display: grid; gap: 14px; padding: 18px 20px; border-radius: 16px; background: var(--panel); } .fresh [role=status] { font-size: 17px; font-weight: 660; } .fresh small { display: block; margin-top: 3px; } .fresh .btn { flex: none; }
+.bar { height: 8px; border-radius: 8px; background: var(--well); overflow: hidden; } .bar i { display: block; height: 100%; border-radius: 8px; background: var(--pick); transition: width .3s; }
+.dot { width: 9px; height: 9px; margin-inline-start: auto; border-radius: 50%; background: var(--pick); }
 .about { display: flex; align-items: center; gap: 12px; color: var(--soft); font-size: 14px; } .about img { width: 44px; height: 44px; }
 
 @media (max-width: 799px) {
   .home { grid-template: auto minmax(0, 1fr) / 1fr; } .menu header { padding-block: 12px 8px; } [dir=rtl] .menu header { padding-top: 44px; }
-  .menu nav { display: flex; gap: 2px; padding: 0 12px 10px; } .menu nav button { flex: 1; justify-content: center; padding: 0; } .menu nav span { display: none; }
+  .menu nav { display: flex; gap: 2px; padding: 0 12px 10px; } .menu nav button { flex: 1; justify-content: center; padding: 0; } .menu nav span { display: none; } .dot { margin: 0 0 14px -8px; }
   .themes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   main { margin-top: 0; padding-inline: 20px; } .row { flex-wrap: wrap; } .pair { grid-template-columns: minmax(0, 1fr); } .choice { flex-wrap: wrap; }
 }

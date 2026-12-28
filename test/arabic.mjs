@@ -14,7 +14,7 @@ const find = async (n) => { for (let i = 0; i < 100; i++) { const p = app.window
 let bad = 0
 const say = (w, m) => { bad++; console.log('FAIL', w, m) }
 // Names, formats and codecs that stay in English.
-const KEEP = /\b(NOVI|PNG|JPE?G|WEBP|HEIC|HEVC|TIFF|AVIF|BMP|PDF|GIF|MP[34]|MOV|MKV|WEBM|AVI|M4A|WAV|FLAC|OPUS|AAC|MPEG-4|VP9|AV1|H\.26[45]|HDR|SDR|GPS|WebGL|FFmpeg|Apple|Microsoft|Windows|English|Escape|Esc|Ctrl|Control|Alt|Shift|Space|[KMGT]?B|kbps|\d+k|\d+p|4K|photo\S*|alpha\S*|clip\S*|Segoe UI|Arial|Georgia|Impact|Consolas|Comic Sans MS|mpeg|x|Lavc[\d.]+)\b/gi
+const KEEP = /\b(NOVI|GitHub|PNG|JPE?G|WEBP|HEIC|HEVC|TIFF|AVIF|BMP|PDF|GIF|MP[34]|MOV|MKV|WEBM|AVI|M4A|WAV|FLAC|OPUS|AAC|MPEG-4|VP9|AV1|H\.26[45]|HDR|SDR|GPS|WebGL|FFmpeg|Apple|Microsoft|Windows|English|Escape|Esc|Ctrl|Control|Alt|Shift|Space|[KMGT]?B|kbps|\d+k|\d+p|4K|photo\S*|alpha\S*|clip\S*|Segoe UI|Arial|Georgia|Impact|Consolas|Comic Sans MS|mpeg|x|Lavc[\d.]+)\b/gi
 const look = async (p, name, bg) => {
   const r = await p.evaluate(() => {
     const texts = [], cut = [], vis = (e) => e.checkVisibility?.({ opacityProperty: false }) ?? true

@@ -40,13 +40,18 @@ jobs:
       - name: Install, start and uninstall it
         shell: pwsh
         run: ./test/installer.ps1 (Get-Item release/NOVI-Setup-*.exe).FullName
+      - name: Let an older NOVI update itself to it
+        run: node test/update-real.mjs release
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: release/NOVI-Setup-*.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer
-          path: release/NOVI-Setup-*.exe
+          path: | # the two small files are how an installed NOVI finds and fetches the new version
+            release/NOVI-Setup-*.exe
+            release/NOVI-Setup-*.exe.blockmap
+            release/latest.yml
           if-no-files-found: error
           retention-days: 3
   draft:
@@ -65,7 +70,9 @@ jobs:
         run: |
           file=$(ls NOVI-Setup-*.exe); sum=$(sha256sum "$file" | cut -d' ' -f1)
           cat > notes.md <<END
-          Download **$file** below. It is for Windows 10 and 11, 64-bit.
+          Already have NOVI 1.7.0 or newer? Open its settings, choose **Updates**, and press **Update now**.
+
+          New here? Download **$file** below. It is for Windows 10 and 11, 64-bit. NOVI uses the other two files to update itself.
 
           NOVI is not code-signed, so Windows may say "Windows protected your PC". Only continue if you downloaded it from this page. To check the file first, open PowerShell in the folder it is in and run \`Get-FileHash $file\`. The result must be:
 
@@ -73,4 +80,4 @@ jobs:
 
           GitHub built this file from the code at this tag. \`gh attestation verify $file --repo $GITHUB_REPOSITORY\` proves it.
           END
-          gh release create "$GITHUB_REF_NAME" "$file" --draft --verify-tag --title "NOVI ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" "$file" "$file.blockmap" latest.yml --draft --verify-tag --title "NOVI ${GITHUB_REF_NAME#v}" --notes-file notes.md

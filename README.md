@@ -97,6 +97,18 @@ The installer people download is built by GitHub from this code, never on somebo
 3. It records a proof of where the file was built (an attestation) and writes a **draft** release with the installer's SHA-256.
 4. Read the draft and press **Publish**. With immutable releases turned on, nobody can change the files after that. `pages.yml` then updates the website.
 
+### How installed copies update
+
+From 1.7.0, NOVI asks this repository's latest release for its version when it starts and about twice a day, unless that is turned off in Settings.
+Publishing a release is all it takes; drafts are not offered. `src/main/update.ts` does it with electron-updater:
+
+- `latest.yml` names the installer and its SHA-512. NOVI runs the installer only if that matches.
+- The `.blockmap` lets NOVI fetch only the parts that changed. Without it, or if that fails, it fetches the whole installer.
+- Every release needs all three files. The workflow attaches them, and `test/update-real.mjs` first installs an older NOVI and lets it update to the new installer.
+- The updates are not code-signed either. Their safety rests on GitHub, HTTPS, immutable releases and the account's two-step sign-in.
+
+`npm run test:app` includes `test/update.mjs`, which plays through the Updates page against a made-up release.
+
 Repository settings this relies on: **Immutable releases** on, **Private vulnerability reporting** on, **Pages** with GitHub Actions as its source,
 two-step sign-in on the account.
 

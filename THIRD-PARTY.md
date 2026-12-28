@@ -17,4 +17,5 @@ FFmpeg here is version 6.1.2, commit [4571c80b40](https://github.com/FFmpeg/FFmp
 | BiRefNet lite, by Peng Zheng and others (`models/birefnet-lite`) | Removing backgrounds | MIT, license beside the model |
 | ONNX Runtime with DirectML (`onnxruntime-node`) | Running that model | MIT; DirectML.dll and dxcompiler.dll under Microsoft's and LLVM's terms |
 | pdf-lib | PDF output | MIT |
+| electron-updater, with builder-util-runtime, fs-extra, js-yaml, lazy-val, lodash, tiny-typed-emitter, semver, graceful-fs, sax and others | Updates | MIT, ISC, BlueOak-1.0.0 |
 | React, Lucide icons, Inter and Baloo Bhaijaan 2 typefaces | Interface | MIT, ISC, OFL-1.1 |

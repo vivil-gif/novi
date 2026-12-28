@@ -7,7 +7,7 @@ const only = process.argv[2]
 mkdirSync('dist', { recursive: true })
 const node = { bundle: true, platform: 'node', target: 'node22', format: 'cjs', packages: 'external', logLevel: 'warning', sourcemap: false }
 const jobs = {
-  main: () => build({ ...node, entryPoints: { main: 'src/main/main.ts' }, outdir: 'dist', external: ['electron'] }),
+  main: () => build({ ...node, packages: 'bundle', entryPoints: { main: 'src/main/main.ts' }, outdir: 'dist', external: ['electron'] }), // carries the updater inside,
   preload: () => build({ ...node, entryPoints: { preload: 'src/main/preload.ts' }, outdir: 'dist', external: ['electron'] }),
   engine: () => build({ ...node, entryPoints: { engine: 'src/engine/index.ts' }, outdir: 'dist' }),
   test: () => build({ ...node, entryPoints: { 'test-engine': 'test/engine.ts' }, outdir: 'dist' }),

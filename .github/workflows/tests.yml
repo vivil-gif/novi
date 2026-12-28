@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ['engine', 'app image', 'app video', 'app wheel', 'app hold', 'app arabic']
+        suite: ['engine', 'app image', 'app video', 'app wheel', 'app hold', 'app arabic', 'app update']
     name: ${{ matrix.suite }}
     runs-on: windows-2025
     timeout-minutes: 30
@@ -35,3 +35,25 @@ jobs:
       - run: npm run build
       - run: node build.mjs test
       - run: node test/run.mjs ${{ matrix.suite }}
+  # Builds the installer, then installs an older NOVI and lets it update itself.
+  real-update:
+    name: a real update
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - shell: bash
+        run: |
+          npm ci --ignore-scripts
+          npm rebuild ffmpeg-ffprobe-static --ignore-scripts=false
+          npx --no-install install-electron
+      - run: npm run parts
+      - run: npm run build
+      - run: npx --no-install electron-builder --win nsis --x64 --publish never
+      - run: node test/update-real.mjs release

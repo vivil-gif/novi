@@ -73,6 +73,21 @@ export interface Settings {
   badge: boolean
   badgePos: { x: number; y: number }
   badgeAgain: 'next' | 'window' | 'restart'
+  /** Look for new versions without being asked. */
+  updates: boolean
+  /** The newest version already announced, so each one is announced once. */
+  updateTold: string
+}
+
+export interface UpdateState {
+  status: 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'installing' | 'failed'
+  /** False for a copied program folder, which cannot replace itself. */
+  installed: boolean
+  version?: string
+  percent?: number
+  /** An editor or a file being saved keeps NOVI from restarting. */
+  busy?: boolean
+  failed?: 'check' | 'download'
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -95,4 +110,6 @@ export const DEFAULT_SETTINGS: Settings = {
   badge: true,
   badgePos: { x: 1, y: 1 },
   badgeAgain: 'next',
+  updates: true,
+  updateTold: '',
 }
