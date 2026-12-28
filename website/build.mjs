@@ -26,11 +26,11 @@ const icon = (n) => { if (!L[n]) throw new Error('no icon ' + n); return renderT
 const esc = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
 const words = (s) => s.replace(/[A-Z]{2,}( [A-Z]{2,})*/, (m) => m[0] + m.slice(1).toLowerCase()).replace(/ bg$/i, ' background') // the list reads as text, not as buttons
 
-// The words in text.mjs carry little faces, emoji and {marks}. The page keeps the sad face, and draws ✨, ⭐ and {marks} as stars in the site's silver.
+// The words in text.mjs carry little faces, emoji and {marks}. The page keeps the sad :( facing the same way in Arabic, and draws ✨, ⭐ and {marks} as stars in the site's silver.
 // Until the page is written, a private character stands for each star (\uE000) and for the start and end of a {mark} (\uE001, \uE002).
-const mark = '(?:[\\u2066-\\u2069]?:3[\\u2066-\\u2069]?|(?!😢)\\p{Extended_Pictographic}\\uFE0F?)', gone = (re, to) => [new RegExp(re, 'gu'), to]
+const mark = '(?:[\\u2066-\\u2069]?:3[\\u2066-\\u2069]?|\\p{Extended_Pictographic}\\uFE0F?)', gone = (re, to) => [new RegExp(re, 'gu'), to]
 const stars = (m) => '\uE000'.repeat((m.match(/[✨⭐]/gu) ?? []).length)
-const plain = (s) => [...(/[.!?؟]/.test(s) ? [gone(`(?<=[\\p{L}\\p{M}]) *(?:${mark} *)+(?=$|\\s*[A-Z])`, (m) => `. ${stars(m)} `)] : []), gone(mark, stars), [/\{/g, '\uE001'], [/\}/g, '\uE002'], [/ +([!?.،؟])/g, '$1'], [/ {2,}/g, ' '], [/ (?=[\uE000😢])/gu, '\u00A0']].reduce((x, [re, to]) => x.replace(re, to), s).trim()
+const plain = (s) => [...(/[.!?؟]/.test(s) ? [gone(`(?<=[\\p{L}\\p{M}]) *(?:${mark} *)+(?=$|\\s*[A-Z])`, (m) => `. ${stars(m)} `)] : []), gone(mark, stars), [/\{/g, '\uE001'], [/\}/g, '\uE002'], [/ +([!?.،؟])/g, '$1'], [/ {2,}/g, ' '], [/ (?=\uE000|:\()/g, '\u00A0'], [/:\(/g, '<bdi dir="ltr">:(</bdi>']].reduce((x, [re, to]) => x.replace(re, to), s).trim()
 const star = (n) => renderToStaticMarkup(createElement(L[n], { size: '1em', fill: 'currentColor', strokeWidth: 2.5, 'aria-hidden': true }))
 const starry = (html) => html.replace(/\uE000+/g, (m) => `<span class="stars">${star('Star').repeat(m.length)}</span>`).replaceAll('\uE001', '<span class="magic">').replaceAll('\uE002', star('Star') + star('Sparkle').repeat(2) + '</span>')
 const plainAll = (x, k) => (k === 'saved' ? x : typeof x === 'string' ? plain(x) : Array.isArray(x) ? x.map((y) => plainAll(y)) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([n, y]) => [n, plainAll(y, n)])) : x)
