@@ -41,7 +41,7 @@ jobs:
     needs: ready
     if: needs.ready.outputs.released == 'true'
     concurrency: pages
-    runs-on: ubuntu-24.04
+    runs-on: windows-2025 # some of NOVI's packages install on Windows only
     timeout-minutes: 15
     permissions:
       contents: read
