@@ -32,7 +32,7 @@ const plain = (s) => [...(/[.!?؟]/.test(s) ? [gone(`(?<=[\\p{L}\\p{M}])\\}? *(?
 const plainAll = (x, k) => (k === 'saved' ? x : typeof x === 'string' ? plain(x) : Array.isArray(x) ? x.map((y) => plainAll(y)) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([n, y]) => [n, plainAll(y, n)])) : x)
 
 for (const lang of ['en', 'ar']) {
-  const s = plainAll(text[lang]), up = lang === 'en' ? '' : '../', to = (p) => (lang === 'en' ? 'ar/' : '../') + p, t = (k) => { i18n.setLang(lang); const v = i18n.t(k); if (lang === 'ar' && v === k) throw new Error('no Arabic for ' + k); return v }
+  const s = plainAll(text[lang]), up = lang === 'en' ? '' : '../', to = (p) => (lang === 'en' ? 'ar/' : '../') + p.replace(/(index)?\.html$/, ''), t = (k) => { i18n.setLang(lang); const v = i18n.t(k); if (lang === 'ar' && v === k) throw new Error('no Arabic for ' + k); return v }
   const wheel = JSON.parse(readFileSync(path.join(src, `wheel-${lang}.json`), 'utf8'))
   // Two wheels share the page, so their ids must differ.
   const draw = (k) => wheel[k].svg.replace(/id="([^"]+)"/g, `id="${k}-$1"`).replace(/url\(#([^)]+)\)/g, `url(#${k}-$1)`).replace('class="disc"', `class="disc" data-page="${k}" role="menu" aria-label="${esc(k === 'tools' ? s.tools : s.saveAs)}"${k === 'tools' ? '' : ' hidden'}`)
@@ -46,8 +46,8 @@ for (const lang of ['en', 'ar']) {
 <title>${title}</title><meta name="description" content="${esc(desc)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta name="theme-color" content="#0d0e10">
 <link rel="icon" href="${up}img/icon.png"><link rel="alternate" hreflang="${s.otherLang}" href="${to(file)}"><link rel="preload" href="${up}fonts/baloo-bhaijaan-2-${lang === 'ar' ? 'arabic' : 'latin'}-wght-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="${up}style.css">${extra}</head>
 <body><a class="skip" href="#main">${s.skip}</a>
-<header class="top"><a class="brand" href="index.html" aria-label="${s.home}"><img src="${up}img/logo-small.webp" alt="" width="40" height="40">NOVI</a>
-<nav aria-label="${s.nav}"><a href="index.html#tools">${s.tools}</a><a href="privacy.html"${file === 'privacy.html' ? ' aria-current="page"' : ''}>${s.privacy}</a><a lang="${s.otherLang}" href="${to(file)}">${s.other}</a></nav></header>
+<header class="top"><a class="brand" href="./" aria-label="${s.home}"><img src="${up}img/logo-small.webp" alt="" width="40" height="40">NOVI</a>
+<nav aria-label="${s.nav}"><a href="./#tools">${s.tools}</a><a href="privacy"${file === 'privacy.html' ? ' aria-current="page"' : ''}>${s.privacy}</a><a lang="${s.otherLang}" href="${to(file)}">${s.other}</a></nav></header>
 <main id="main">${body}</main>
 <footer><p>${s.foot}${repo ? ` <a href="${home}">${s.code}</a>` : ''}</p><p>${s.trade}</p></footer></body></html>`)
 
@@ -69,7 +69,7 @@ ${bank('front')}
 <div class="lists"><div><h3>${s.pics}</h3><ul>${pics.map(row(s.picsD)).join('')}</ul><p class="fmt"><b>${s.saveAs}</b> ${s.fPics}</p></div><div><h3>${s.vids}</h3><ul>${vids.map(row(s.vidsD)).join('')}</ul><p class="fmt"><b>${s.saveAs}</b> ${s.fVids}</p></div></div></section>
 ${bank('flip')}
 <section class="window"><h2>${s.wH}</h2><p class="under">${s.wP}</p><div class="show"><img src="${up}img/${lang}-trim.webp" alt="${esc(s.wAlt)}" loading="lazy">${art('cloud-b', 720, 268, 'puff one')}${art('cloud-a', 720, 402, 'puff two')}</div></section>
-<section class="stay"><div><h2>${s.pH}</h2><p>${s.p1}</p><p>${s.p2}</p><a href="privacy.html">${s.pMore}</a></div></section>
+<section class="stay"><div><h2>${s.pH}</h2><p>${s.p1}</p><p>${s.p2}</p><a href="privacy">${s.pMore}</a></div></section>
 <section class="good"><h2>${s.gH}</h2><dl>${s.good.map(([q, a]) => `<div><dt>${q}</dt><dd>${esc(a)}</dd></div>`).join('')}</dl></section>
 <section class="end"><h2>${s.endH}</h2>${cta}<small>${s.free}</small></section>
 ${bank('back last')}`, `<script src="${up}demo.js" defer></script>`)
@@ -82,7 +82,7 @@ if (repo) {
   writeFileSync(path.join(out, 'download/index.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self'">
 <meta http-equiv="refresh" content="1; url=${installer}"><title>NOVI</title><link rel="icon" href="../img/icon.png"><link rel="stylesheet" href="../style.css"></head>
-<body><header class="top"><a class="brand" href="../index.html"><img src="../img/logo-small.webp" alt="" width="40" height="40">NOVI</a></header>
+<body><header class="top"><a class="brand" href="../"><img src="../img/logo-small.webp" alt="" width="40" height="40">NOVI</a></header>
 <main><section class="get"><h2>NOVI ${version}</h2><a class="cta" href="${installer}">${plain(text.en.get)} / <span lang="ar" dir="rtl">${plain(text.ar.get)}</span></a></section></main></body></html>`)
 }
 console.log('website built in ' + out)
