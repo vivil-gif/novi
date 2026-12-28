@@ -1,0 +1,4 @@
+
+        <desktop:Extension Category="windows.startupTask" Executable="app\resources\app.asar.unpacked\dist\novi-helper.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="NoviStartup" Enabled="false" DisplayName="NOVI" />
+        </desktop:Extension>

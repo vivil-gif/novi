@@ -1,0 +1,269 @@
+/* Runs every operation on real files and checks the results with independent decoders.
+   node dist/test-engine.js <image|video|errors> <work folder> */
+import { fillHoles, last } from '../src/engine/cutout'
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+import sharp from 'sharp'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { probeFile, runJob } from '../src/engine/index'
+import { exiftoolPath, FFMPEG, type Ctx } from '../src/engine/util'
+import { load, toSrgb, previewCompress, readMeta } from '../src/engine/image'
+import { probe, previewGif, estimateVideo, filmstrip, proxy } from '../src/engine/video'
+import { NEUTRAL } from '../src/shared/adjust'
+
+const sh = promisify(execFile)
+const [suite, work] = process.argv.slice(2)
+const dir = path.join(work, suite), S = path.join(dir, 'src ünï & co'), O = path.join(dir, 'out')
+const ff = (...a: string[]) => sh(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', ...a], { encoding: 'buffer', maxBuffer: 1 << 28 })
+let pass = 0, fail = 0
+const ctx = (): Ctx => ({ signal: new AbortController().signal, progress: () => {}, warn: () => {} })
+
+async function t(name: string, fn: () => Promise<any>) {
+  const t0 = Date.now()
+  try { const note = await fn(); pass++; console.log(`ok    ${name}  ${Date.now() - t0}ms${note ? '  ' + note : ''}`) }
+  catch (e: any) { fail++; console.log(`FAIL  ${name}: ${e.message?.slice(0, 500)}`) }
+}
+const eq = (a: any, b: any, m = '') => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m} expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`) }
+const near = (a: number, b: number, tol: number, m = '') => { if (!(Math.abs(a - b) <= tol)) throw new Error(`${m} expected about ${b}, got ${a}`) }
+const ok = (v: any, m: string) => { if (!v) throw new Error(m) }
+
+async function job(op: string, files: string | string[], params: any, dest: any = { dir: O }) {
+  const r = await runJob({ op, files: [files].flat(), params, dest }, ctx())
+  if (r.errors.length) throw new Error(r.errors.map((e) => e.message).join('; '))
+  return Object.assign(r.outputs[0], { all: r })
+}
+const rejects = async (op: string, file: string, params: any, re: RegExp) => {
+  const r = await runJob({ op, files: [file], params, dest: { dir: O } }, ctx())
+  ok(r.errors[0] && re.test(r.errors[0].message), `expected ${re}, got ${r.errors[0]?.message ?? 'success'}`)
+  return r.errors[0].message
+}
+const at = async (file: string, x: number, y: number) => {
+  const s = await load(file), { data, info } = await s.open().ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const i = (Math.floor(y * info.height) * info.width + Math.floor(x * info.width)) * 4
+  return [...data.subarray(i, i + 4)]
+}
+const like = (a: number[], b: number[], tol: number, m = '') => b.forEach((v, i) => near(a[i], v, tol, `${m} channel ${i} of [${a}]`))
+
+async function images() {
+  // Quadrants with known colours over a photographic gradient, EXIF, GPS and an embedded thumbnail.
+  const quad = Buffer.from(`<svg width="1201" height="801"><rect width="1201" height="801" fill="#888"/><rect width="600" height="400" fill="#dc2828"/><rect x="600" width="601" height="400" fill="#28b43c"/><rect y="400" width="600" height="401" fill="#283cdc"/><circle cx="900" cy="600" r="150" fill="#f0c814"/></svg>`)
+  const jpg = path.join(S, 'фото 1.jpg'), png = path.join(S, 'alpha.png'), rot = path.join(S, 'rotated.jpg'), bmp = path.join(S, 'plain.bmp'), gif = path.join(S, 'anim.gif'), photo = path.join(S, 'photo.jpg')
+  await sharp(quad).jpeg({ quality: 95 }).toFile(jpg)
+  const thumb = path.join(dir, 'thumb.jpg'); await sharp(quad).resize(160).jpeg().toFile(thumb)
+  await fs.writeFile(path.join(dir, 'args.txt'), ['-overwrite_original', '-charset', 'filename=utf8', '-EXIF:Artist=Ada', '-EXIF:Model=TestCam', '-DateTimeOriginal=2024:05:06 07:08:09', '-GPSLatitude=48.85', '-GPSLatitudeRef=N', '-GPSLongitude=2.35', '-GPSLongitudeRef=E', `-ThumbnailImage<=${thumb}`, jpg].join('\n'), 'utf8')
+  await sh(await exiftoolPath(), ['-@', path.join(dir, 'args.txt')])
+  await sharp(quad).withMetadata({ orientation: 6 }).jpeg().toFile(rot)
+  await sharp({ create: { width: 640, height: 480, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: Buffer.from('<svg width="640" height="480"><circle cx="320" cy="240" r="150" fill="#ff3366"/></svg>') }]).png().toFile(png)
+  await ff('-i', png, '-pix_fmt', 'bgr24', '-frames:v', '1', bmp)
+  await ff('-f', 'lavfi', '-i', 'testsrc=s=320x240:d=1:r=10', gif)
+  await ff('-f', 'lavfi', '-i', 'mandelbrot=s=3000x2000', '-frames:v', '1', '-q:v', '2', photo)
+
+  await t('probe reports upright size', async () => { const f = await probeFile(rot); eq([f.width, f.height], [801, 1201]); ok(f.thumb, 'thumb') })
+  await t('probe detects alpha and animation', async () => { eq((await probeFile(png)).hasAlpha, true); eq((await probeFile(gif)).animated, true); eq((await probeFile(jpg)).hasAlpha, false) })
+
+  const magic: Record<string, RegExp> = { png: /^.PNG/s, webp: /^RIFF....WEBP/s, heic: /^....ftypheic/s, tiff: /^II\*/, avif: /^....ftypavif/s, bmp: /^BM/, pdf: /^%PDF/, jpeg: /^\xff\xd8/ }
+  await Promise.all(Object.entries(magic).map(([f, re]) => t(`convert jpg to ${f}`, async () => {
+    const r = await job('convert', jpg, { format: f, quality: 90 })
+    ok(re.test((await fs.readFile(r.path)).toString('latin1', 0, 16)), 'wrong file signature')
+    if (f === 'pdf') return
+    const p = await probeFile(r.path); eq([p.width, p.height], [1201, 801])
+    like(await at(r.path, 0.2, 0.2), [220, 40, 40], 8, 'red'); like(await at(r.path, 0.75, 0.2), [40, 180, 60], 8, 'green'); like(await at(r.path, 0.2, 0.8), [40, 60, 220], 8, 'blue')
+    if (f !== 'bmp') { const m = await readMeta(r.path, 'image', f); eq(m.fields.author, 'Ada', 'artist'); ok(m.hasLocation, 'gps kept') }
+    return `${r.size} bytes`
+  })))
+  await t('heic container is recognised by Windows imaging', async () => {
+    const r = await job('convert', photo, { format: 'heic', quality: 85 })
+    const { stdout } = await sh('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName PresentationCore; try { $s=[IO.File]::OpenRead('${r.path.replace(/'/g, "''")}'); $d=[Windows.Media.Imaging.BitmapDecoder]::Create($s,'PreservePixelFormat','OnLoad'); "$($d.Frames[0].PixelWidth)x$($d.Frames[0].PixelHeight)" } catch { 'WIC: ' + $_.Exception.InnerException.Message } finally { $s.Close() }`])
+    ok(/^3000x2000/.test(stdout) || /0xC00D5212/.test(stdout), stdout) // the second is WIC parsing the file, then finding no HEVC codec installed
+    return stdout.trim()
+  })
+  for (const f of ['png', 'webp', 'heic', 'tiff', 'avif']) await t(`transparency survives ${f}`, async () => {
+    const r = await job('convert', png, { format: f, quality: 90 }); eq((await probeFile(r.path)).hasAlpha, true); near((await at(r.path, 0.02, 0.02))[3], 0, 3); like(await at(r.path, 0.5, 0.5), [255, 51, 102, 255], 8)
+  })
+  for (const f of ['jpeg', 'bmp', 'pdf']) await t(`transparency flattened with a warning for ${f}`, async () => {
+    const r = await job('convert', png, { format: f, quality: 90, matte: '#ffffff' }); ok(/transparency/.test(r.all.warnings[0]), 'warning'); if (f !== 'pdf') like(await at(r.path, 0.02, 0.02), [255, 255, 255], 3)
+  })
+  await t('tiny and odd heic sizes', async () => { for (const [w, h] of [[1, 1], [7, 33], [65, 17]]) { const p = path.join(S, `t${w}x${h}.png`); await sharp({ create: { width: w, height: h, channels: 3, background: '#c86432' } }).png().toFile(p); const r = await job('convert', p, { format: 'heic', quality: 90 }); const i = await probeFile(r.path); eq([i.width, i.height], [w, h]); like(await at(r.path, 0.5, 0.5), [200, 100, 50], 8) } })
+  await t('display p3 pixels are colour managed', async () => {
+    const want = [180, 90, 60], p3 = path.join(S, 'p3.png')
+    await sharp({ create: { width: 64, height: 64, channels: 3, background: '#b45a3c' } }).withIccProfile('p3').png().toFile(p3)
+    const icc = (await sharp(p3).metadata()).icc!, raw = (await ff('-i', p3, '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1')).stdout as any as Buffer
+    ok(Math.abs(raw[0] - want[0]) > 4, 'the fixture is not really P3'); like([...(await toSrgb(raw, 64, 64, icc)).subarray(0, 3)], want, 2)
+  })
+  await t('animated gif keeps frames as webp', async () => { const r = await job('convert', gif, { format: 'webp', quality: 80 }); eq((await sharp(r.path).metadata()).pages, 10) })
+  await t('animated gif resize keeps frames', async () => { const r = await job('resize', gif, { mode: 'percent', percent: 50 }); const m = await sharp(r.path).metadata(); eq([m.pages, m.width, m.pageHeight ?? m.height], [10, 160, 120]) })
+  await t('combine to one pdf', async () => { const r = await job('convert', [jpg, png, rot], { format: 'pdf', combine: true, quality: 85 }); const { PDFDocument } = require('pdf-lib'); eq((await PDFDocument.load(await fs.readFile(r.path))).getPageCount(), 3) })
+  await t('edit changes pixels as asked', async () => {
+    const r = await job('edit', jpg, { ...NEUTRAL, saturation: -100 }); const [a, b, c] = await at(r.path, 0.2, 0.2); near(a, b, 3); near(b, c, 3)
+    const br = await job('edit', jpg, { ...NEUTRAL, exposure: 40 }); ok((await at(br.path, 0.9, 0.95))[0] > 150, 'brighter')
+  })
+  await t('edit neutral is faithful', async () => { const r = await job('edit', png, NEUTRAL); like(await at(r.path, 0.5, 0.5), [255, 51, 102, 255], 0) })
+  await t('edit sharpness', async () => { const r = await job('edit', photo, { ...NEUTRAL, sharpness: 60 }); const d = async (p: string) => (await sharp(p).greyscale().stats()).sharpness; ok((await d(r.path)) > (await d(photo)), 'not sharper') })
+  await t('resize px, percent, unlocked', async () => {
+    const g = async (p: any) => { const r = await job('resize', jpg, p); const i = await probeFile(r.path); return [i.width, i.height] }
+    eq(await g({ mode: 'px', lock: true, width: 600 }), [600, 400]); eq(await g({ mode: 'percent', percent: 200 }), [2402, 1602]); eq(await g({ mode: 'px', lock: false, width: 300, height: 300 }), [300, 300])
+  })
+  await t('crop rotated original', async () => { const r = await job('crop', rot, { rect: { x: 0, y: 0, w: 0.5, h: 0.5 } }); const i = await probeFile(r.path); eq([i.width, i.height], [401, 601]); like(await at(r.path, 0.3, 0.3), [40, 60, 220], 12) })
+  await t('crop drops the old thumbnail', async () => { const r = await job('crop', jpg, { rect: { x: 0.5, y: 0.5, w: 0.5, h: 0.5 } }); const c = path.join(dir, 'c.jpg'); await fs.copyFile(r.path, c); const { stdout } = await sh(await exiftoolPath(), ['-b', '-ThumbnailImage', c], { encoding: 'buffer' as any }); eq(stdout.length, 0) })
+  await t('compress jpg, webp, avif, heic, png', async () => { const o = []; for (const f of ['keep', 'webp', 'avif', 'heic', 'png']) { const r = await job('compress', photo, { quality: 60, format: f }).catch((e) => ({ size: e.message.slice(0, 16) }) as any); o.push(`${f} ${r.size}`) } return `from ${(await fs.stat(photo)).size}: ${o.join(', ')}` })
+  await t('compress to a target size', async () => { const r = await job('compress', photo, { format: 'keep', targetBytes: 400000 }); ok(r.size <= 400000 && r.size > 250000, `size ${r.size}`) })
+  await t('compress estimate equals the result', async () => { const e = await previewCompress(photo, { quality: 50, format: 'webp' }, ctx()), r = await job('compress', photo, { quality: 50, format: 'webp' }); eq(r.size, e.size) })
+  await t('compress refuses to grow a file', () => rejects('compress', path.join(S, 't7x33.png'), { quality: 100, format: 'jpeg' }, /Already compact/))
+  await t('metadata edit is lossless', async () => {
+    const r = await job('metadata', jpg, { fields: { title: 'Tïtle "x" \\ 日本', description: 'two\nlines', author: 'Bo', copyright: '© me', keywords: 'a, b', date: '2020-01-02T03:04:05' } })
+    const m = await readMeta(r.path, 'image', 'jpeg'); eq(m.fields, { title: 'Tïtle "x" \\ 日本', description: m.fields.description, author: 'Bo', copyright: '© me', keywords: 'a, b', date: '2020-01-02T03:04:05' }); ok(/two.*lines/s.test(m.fields.description), m.fields.description)
+    ok((await sharp(r.path).raw().toBuffer()).equals(await sharp(jpg).raw().toBuffer()), 'pixels changed')
+  })
+  await t('metadata removal', async () => {
+    const l = await job('metadata', jpg, { remove: 'location' }); let m = await readMeta(l.path, 'image', 'jpeg'); eq([m.hasLocation, m.fields.author], [false, 'Ada'])
+    const a = await job('metadata', jpg, { remove: 'all' }); m = await readMeta(a.path, 'image', 'jpeg'); eq([m.hasLocation, m.fields.author, m.fields.date], [false, '', ''])
+    ok(!(await fs.readFile(a.path)).includes('TestCam'), 'camera model still in file')
+  })
+  await t('metadata removal keeps rotation', async () => { const a = await job('metadata', rot, { remove: 'all' }); const i = await probeFile(a.path); eq([i.width, i.height], [801, 1201]) })
+  await t('metadata in heic, avif, png, webp', async () => { for (const f of ['heic', 'avif', 'png', 'webp']) { const c = await job('convert', jpg, { format: f, quality: 80 }), r = await job('metadata', c.path, { fields: { title: 'Hej' } }); eq((await readMeta(r.path, 'image', f)).fields.title, 'Hej', f); await probeFile(r.path) } })
+  await t('redact is burned in, metadata gone', async () => {
+    const r = await job('redact', jpg, { regions: [{ x: 0.1, y: 0.1, w: 0.2, h: 0.2, style: 'solid', color: '#000000' }, { x: 0.62, y: 0.6, w: 0.3, h: 0.3, style: 'pixelate' }, { x: 0.4, y: 0.4, w: 0.15, h: 0.15, style: 'blur' }] })
+    like(await at(r.path, 0.2, 0.2), [0, 0, 0], 4); const m = await readMeta(r.path, 'image', 'jpeg'); eq([m.hasLocation, m.fields.author], [false, '']); like(await at(r.path, 0.05, 0.05), [220, 40, 40], 8)
+  })
+  await t('annotate burns the overlay', async () => { const ov = await sharp(Buffer.from('<svg width="1201" height="801"><rect x="100" y="100" width="100" height="100" fill="#ffffff"/></svg>')).png().toBuffer(); const r = await job('annotate', jpg, { overlays: { [jpg]: ov } }); like(await at(r.path, 150 / 1201, 150 / 801), [255, 255, 255], 4) })
+  const bg = { padding: 10, radius: 20, shadow: 50, color: '#3366ff', color2: '#ff6633', background: 'color', removeBg: false, ratio: null }
+  await t('background colour, gradient, image, none', async () => {
+    const r = await job('addbg', jpg, bg); const i = await probeFile(r.path); eq([i.width, i.height], [1441, 1041]); like(await at(r.path, 0.005, 0.005), [51, 102, 255], 6)
+    await job('addbg', jpg, { ...bg, background: 'gradient', ratio: 1 }); await job('addbg', png, { ...bg, background: 'image', imagePath: photo, bgBlur: 50 })
+    const n = await job('addbg', jpg, { ...bg, background: 'none' }); ok(n.path.endsWith('.png'), 'png'); near((await at(n.path, 0.005, 0.005))[3], 0, 2)
+  })
+  await t('background fills a transparent png', async () => { const r = await job('addbg', png, { ...bg, padding: 0, radius: 0, shadow: 0, color: '#00ff00' }); like(await at(r.path, 0.02, 0.02), [0, 255, 0], 1); like(await at(r.path, 0.5, 0.5), [255, 51, 102], 1) })
+  await t('background removal finds the subject', async () => {
+    const p = path.join(S, 'subject.jpg'); await sharp(Buffer.from('<svg width="900" height="700"><rect width="900" height="700" fill="#dfe6ea"/><ellipse cx="450" cy="380" rx="170" ry="230" fill="#7a3b1d"/><circle cx="450" cy="170" r="95" fill="#d9a07a"/></svg>')).jpeg().toFile(p)
+    const r = await job('addbg', p, { ...bg, removeBg: true, background: 'none', padding: 0, radius: 0, shadow: 0 }); near((await at(r.path, 0.03, 0.03))[3], 0, 12, 'corner alpha'); near((await at(r.path, 0.5, 0.55))[3], 255, 20, 'subject alpha')
+  })
+  await t('one-click cutout, three at once, no warnings', async () => {
+    const f = await Promise.all([1, 2, 3].map(async (i) => { const p = path.join(S, `cut${i}.jpg`); await sharp(Buffer.from(`<svg width="1400" height="900"><rect width="1400" height="900" fill="#dfe6ea"/><ellipse cx="${400 + i * 100}" cy="500" rx="190" ry="280" fill="#7a3b1d"/><circle cx="${400 + i * 100}" cy="220" r="110" fill="#d9a07a"/></svg>`)).jpeg().toFile(p); return p }))
+    const r = await Promise.all(f.map((p) => job('cutout', p, {})))
+    for (const [i, x] of r.entries()) { ok(/cut\d-cutout\.png$/.test(x.path), x.path); near((await at(x.path, 0.03, 0.03))[3], 0, 4, 'corner'); near((await at(x.path, (500 + i * 100) / 1400, 0.55))[3], 255, 4, 'subject') }
+    ok(/^birefnet/.test(last), last); return last
+  })
+  await t('cutout keeps eyes and still opens real holes', async () => {
+    const n = 200, at2 = (x: number, y: number) => y * n + x
+    const run = (bg: number[], hole: number[], r: number, inside: number) => { // a blue disc with one enclosed patch
+      const px = new Uint8Array(n * n * 3), mask = new Uint8Array(n * n)
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const d = Math.hypot(x - 100, y - 100), i = at2(x, y); px.set(d < r ? hole : d < 80 ? [70, 138, 255] : bg, i * 3); mask[i] = d < r ? inside : d < 80 ? 255 : 0 }
+      fillHoles(px, mask, n); return mask[at2(100, 100)]
+    }
+    near(run([255, 150, 130], [20, 20, 25], 8, 0), 255, 0, 'dark eye'); near(run([255, 150, 130], [20, 20, 25], 18, 0), 255, 0, 'big dark eye')
+    near(run([255, 150, 130], [255, 150, 130], 8, 0), 0, 0, 'small opening'); near(run([255, 150, 130], [255, 150, 130], 40, 0), 0, 0, 'large opening')
+    near(run([40, 42, 50], [28, 30, 38], 8, 90), 255, 0, 'eye in a dark room'); near(run([40, 42, 50], [28, 30, 38], 8, 0), 0, 0, 'opening in a dark room')
+    near(run([255, 150, 130], [20, 20, 25], 30, 0), 0, 0, 'too large to be a detail')
+  })
+  await t('cutout falls back to the processor, then says why it failed', async () => {
+    const p = path.join(S, 'cut-cpu.jpg'); await fs.copyFile(path.join(S, 'cut1.jpg'), p)
+    try {
+      process.env.NOVI_CUTOUT = 'cpu'; const r = await job('cutout', p, {}); near((await at(r.path, 500 / 1400, 0.55))[3], 255, 20, 'cpu'); ok(last === 'birefnet cpu', last)
+      process.env.NOVI_CUTOUT = 'none'; const q = path.join(S, 'cut-none.jpg'); await fs.copyFile(p, q) // a new picture: masks are remembered
+      const before = (await fs.readdir(S)).length, f = await runJob({ op: 'cutout', files: [q], params: {}, dest: { dir: O } }, ctx())
+      eq([f.outputs.length, f.errors.length], [0, 1]); ok(/could not be removed/.test(JSON.stringify(f.errors)), JSON.stringify(f.errors)); eq((await fs.readdir(S)).length, before)
+    } finally { delete process.env.NOVI_CUTOUT }
+  })
+  await t('bmp and gif as input to tools', async () => { await job('crop', bmp, { rect: { x: 0, y: 0, w: 0.5, h: 0.5 } }); await job('resize', bmp, { mode: 'percent', percent: 50 }); await job('compress', bmp, { quality: 70, format: 'keep' }); await job('edit', gif, { ...NEUTRAL, contrast: 20 }) })
+  await t('greyscale and 16-bit input', async () => { const g = path.join(S, 'grey.png'); await sharp(photo).resize(400).greyscale().toColourspace('b-w').png().toFile(g); await job('edit', g, { ...NEUTRAL, temperature: 50 }); await job('convert', g, { format: 'heic', quality: 80 }); const s = path.join(S, 'deep.png'); await ff('-i', jpg, '-pix_fmt', 'rgb48be', '-frames:v', '1', s); await job('edit', s, { ...NEUTRAL, contrast: 10 }); await job('convert', s, { format: 'bmp' }) })
+  await t('never overwrites', async () => { const h = await fs.readFile(jpg); const a = await job('convert', jpg, { format: 'jpeg', quality: 80 }, {}), b = await job('convert', jpg, { format: 'jpeg', quality: 80 }, {}); ok(a.path !== b.path && a.path !== jpg, a.path); ok(h.equals(await fs.readFile(jpg)), 'original changed'); return path.basename(b.path) })
+  await t('batch of 12 with one bad file', async () => { const bad = path.join(S, 'bad.jpg'); await fs.writeFile(bad, 'nope'); const r = await runJob({ op: 'resize', files: [...Array(11).fill(jpg), bad], params: { mode: 'percent', percent: 30 }, dest: { dir: O } }, ctx()); eq([r.outputs.length, r.errors.length, new Set(r.outputs.map((o) => o.path)).size], [11, 1, 11]) })
+}
+
+async function videos() {
+  const src = path.join(S, 'clip один.mp4')
+  await ff('-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=6', '-f', 'lavfi', '-i', 'sine=f=440:d=6', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '12', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', '-metadata', 'title=Orig', '-metadata', 'location=+48.85+002.35/', src)
+  const mk = (n: string, ...a: string[]) => { const p = path.join(S, n); return ff('-i', src, '-t', '2', ...a, p).then(() => p) }
+  const [mov, mkv, webm, avi, silent, wmv, hdr, tall] = await Promise.all([
+    mk('a.mov', '-c', 'copy'), mk('a.mkv', '-c:v', 'libx265', '-preset', 'ultrafast', '-x265-params', 'log-level=error', '-c:a', 'flac'), mk('a.webm', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-s', '640x360'), mk('a.avi', '-c:v', 'mpeg4', '-q:v', '5', '-c:a', 'libmp3lame'),
+    mk('silent.mp4', '-an', '-c:v', 'copy'), mk('a.wmv'), mk('hdr.mp4', '-s', '640x360', '-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le', '-x265-params', 'log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc'), mk('odd.mkv', '-vf', 'scale=405:721,format=yuv444p', '-c:v', 'libx264', '-preset', 'ultrafast')])
+  const rotd = path.join(S, 'phone.mp4'); await ff('-display_rotation', '90', '-i', src, '-t', '2', '-c', 'copy', rotd)
+  const info = (p: string) => probe(p)
+  const decodes = async (p: string) => { const { stderr } = await sh(FFMPEG, ['-v', 'error', '-i', p, '-f', 'null', '-']); if (String(stderr).trim()) throw new Error('decode errors: ' + String(stderr).slice(0, 200)) }
+  const batch = async (list: [string, () => Promise<any>][]) => { let i = 0; await Promise.all([0, 1, 2].map(async () => { while (i < list.length) { const [n, f] = list[i++]; await t(n, f) } })) }
+
+  await batch([
+    ['probe containers', async () => { const o = []; for (const f of [src, mov, mkv, webm, avi, wmv, tall]) { const p = await probeFile(f); ok(p.thumb && p.duration, f); o.push(`${p.format}/${p.vcodec}`) } return o.join(' ') }],
+    ['probe rotated phone clip', async () => { const p = await probeFile(rotd); eq([p.width, p.height], [720, 1280]) }],
+    ['trim is precise', async () => { const r = await job('trim', src, { start: 1.25, end: 3.5 }); const i = await info(r.path); near(i.duration, 2.25, 0.07); await decodes(r.path) }],
+    ['gif: part, size, speed and looping', async () => {
+      const r = await job('gif', src, { start: 1, end: 3, width: 320, fps: 10 }), m = await sharp(r.path, { pages: -1 }).metadata(); eq([m.format, m.pages, m.width, m.pageHeight, m.loop], ['gif', 20, 320, 180, 0]); near(m.delay!.reduce((a, b) => a + b, 0), 2000, 60); await decodes(r.path)
+      const q = await sharp((await job('gif', src, { start: 0, end: 4, width: 200, fps: 12, speed: 2, loop: false, colors: 64 })).path, { pages: -1 }).metadata(); eq([q.pages, q.loop], [24, 1])
+      eq((await sharp((await job('gif', silent, { width: 9999, fps: 5 })).path).metadata()).width, 1280); eq((await sharp((await job('gif', rotd, { width: 90, fps: 5 })).path, { pages: -1 }).metadata()).pageHeight, 160); await decodes((await job('gif', hdr, { width: 200, fps: 8 })).path)
+    }],
+    ['gif: backward and boomerang play in the right order', async () => {
+      // the picture grows brighter all the way through, so the order can be read from it
+      const v = path.join(S, 'brighter.mp4'); await ff('-f', 'lavfi', '-i', "color=black:s=160x120:r=20:d=2,geq=lum='16+T*100':cb=128:cr=128", '-c:v', 'libx264', '-crf', '4', '-pix_fmt', 'yuv420p', v)
+      const light = async (play: string) => { const r = await job('gif', v, { width: 160, fps: 10, play }), n = (await sharp(r.path, { pages: -1 }).metadata()).pages!; return Promise.all(Array.from({ length: n }, async (_, page) => (await sharp(r.path, { page }).stats()).channels[0].mean)) }
+      const up = (a: number[]) => a.every((x, i) => !i || x >= a[i - 1] - 1), f = await light('forward'), b = await light('backward'), z = await light('boomerang')
+      eq([f.length, b.length, z.length], [20, 20, 38]); ok(up(f) && f[19] > f[0] + 100, 'forward'); ok(up([...b].reverse()) && b[0] > b[19] + 100, 'backward'); ok(up(z.slice(0, 20)) && up(z.slice(19).reverse()) && z[37] < z[1] + 3, 'boomerang ' + z.map(Math.round)); return `${Math.round(f[0])} to ${Math.round(f[19])}`
+    }],
+    ['gif: the preview is the real file, a huge one is estimated', async () => {
+      const p = { start: 0.5, end: 2.5, width: 400, fps: 12 }, a = await previewGif(src, p, ctx()), r = await job('gif', src, p); eq(a.size, r.size); eq((await fs.readFile(a.preview!)).equals(await fs.readFile(r.path)), true); eq([a.frames, a.width, a.height], [24, 400, 224 + 1])
+      const big = path.join(S, 'big.mp4'); await ff('-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=11', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', big)
+      const e = await previewGif(big, { width: 1280, fps: 30 }, ctx()), w = await job('gif', big, { width: 1280, fps: 30 }); eq(e.preview, undefined); near(e.size / w.size, 1, 0.3); return `${e.size} vs ${w.size}`
+    }],
+    ['gif: impossible requests are explained', async () => { await rejects('gif', src, { start: 3, end: 2, width: 200, fps: 10 }, /end must come after/); const v = path.join(S, 'minutes.mp4'); await ff('-stream_loop', '19', '-i', src, '-c', 'copy', v); await rejects('gif', v, { width: 1280, fps: 30, play: 'backward' }, /too much to play backwards/) }],
+    ['trim fast copy', async () => { const r = await job('trim', src, { start: 0, end: 2, fast: true }); near((await info(r.path)).duration, 2, 0.2); await decodes(r.path) }],
+    ['resize', async () => { const r = await job('resize', src, { mode: 'px', lock: true, width: 641 }); const i = await info(r.path); eq([i.width, i.height], [642, 362]); near(i.duration, 6, 0.1) }],
+    ['crop', async () => { const r = await job('crop', src, { rect: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, ratio: 1 }); const i = await info(r.path); eq([i.width, i.height], [360, 360]) }],
+    ['crop rotated clip', async () => { const r = await job('crop', rotd, { rect: { x: 0, y: 0, w: 1, h: 0.5 } }); const i = await info(r.path); eq([i.width, i.height], [720, 640]) }],
+    ['compress with crf and height cap', async () => { const r = await job('compress', src, { quality: 55, codec: 'h264', maxHeight: 480 }); const i = await info(r.path); eq(i.height, 480); ok(r.size < r.srcSize, 'smaller'); return `${r.srcSize} to ${r.size}` }],
+    ['compress to target size', async () => { const r = await job('compress', src, { targetBytes: 1500000, codec: 'h264' }); near(r.size, 1500000, 150000); return `${r.size}` }],
+    ['compress hevc, av1, vp9', async () => { const o = []; for (const c of ['hevc', 'av1', 'vp9']) { const r = await job('compress', src, { quality: 55, codec: c, maxHeight: 360 }); const i = await info(r.path); eq(i.vcodec, c); o.push(`${c} ${r.size}`); await decodes(r.path) } return o.join(', ') }],
+    ['compress estimate is close', async () => { const p = { quality: 60, codec: 'h264' }; const e = await estimateVideo(src, p, ctx()), r = await job('compress', src, p); near(e.size / r.size, 1, 0.3); return `${e.size} vs ${r.size}` }],
+    ...['mp4', 'mov', 'mkv', 'webm', 'avi', 'gif'].map((f) => [`convert mp4 to ${f}`, async () => { const r = await job('convert', f === 'mp4' ? mkv : src, { format: f, quality: 70 }); const i = await info(r.path); near(i.duration, f === 'mp4' ? 2 : 6, 0.2); await decodes(r.path); return `${i.vcodec}/${i.acodec}` }] as [string, () => Promise<any>]),
+    ['convert webm, avi, wmv to mp4', async () => { for (const f of [webm, avi, wmv, tall]) { const r = await job('convert', f, { format: 'mp4' }); const i = await info(r.path); eq(i.format, 'mp4'); await decodes(r.path) } }],
+    ['convert hdr to sdr with note', async () => { const r = await job('convert', hdr, { format: 'mp4', codec: 'h264' }); ok(/HDR/.test(r.all.warnings.join()), 'warning'); eq((await info(r.path)).hdr, false) }],
+    ['extract frame', async () => { for (const f of ['png', 'jpeg', 'webp']) { const r = await job('extract', src, { what: 'frame', time: 2.5, format: f }); eq([(await sharp(r.path).metadata()).width], [1280]) } await job('extract', src, { what: 'frame', time: 99 }) }],
+    ['extract audio', async () => { for (const f of ['mp3', 'm4a', 'wav', 'flac', 'opus']) { const r = await job('extract', src, { what: 'audio', format: f }); ok(r.size > 5000, f); await decodes(r.path) } }],
+    ['edit through lut', async () => { const r = await job('edit', src, { ...NEUTRAL, saturation: -100, sharpness: 30 }); const fr = await job('extract', r.path, { what: 'frame', time: 1 }); const st = await sharp(fr.path).stats(); near(st.channels[0].mean, st.channels[2].mean, 2.5) }],
+    ['edit neutral keeps colour', async () => { const r = await job('edit', src, NEUTRAL); const g = async (p: string) => (await sharp((await job('extract', p, { what: 'frame', time: 1 })).path).stats()).channels.map((c) => c.mean); const a = await g(src), b = await g(r.path); a.forEach((v, i) => near(b[i], v, 3)) }],
+    ['annotate only inside its time range', async () => {
+      const png = await sharp(Buffer.from('<svg width="1280" height="720"><rect x="600" y="300" width="80" height="80" fill="#ffffff"/></svg>')).png().toBuffer()
+      const r = await job('annotate', src, { layers: { [src]: [{ png, start: 1, end: 3 }, { png, start: 4, end: 5 }] } })
+      const px = async (time: number) => (await at((await job('extract', r.path, { what: 'frame', time })).path, 0.5, 0.47)).slice(0, 3)
+      like(await px(2), [255, 255, 255], 6); like(await px(4.5), [255, 255, 255], 6); ok((await px(3.5)).some((v) => v < 235), 'visible outside range')
+    }],
+    ['metadata set and removed', async () => {
+      for (const f of [src, mov, mkv, webm]) { const r = await job('metadata', f, { fields: { title: 'Nÿ titel', author: 'Bo' } }); eq((await readMeta(r.path, 'video', 'mp4')).fields.title, 'Nÿ titel', f) }
+      const c = await job('metadata', src, { remove: 'all' }); const m = await readMeta(c.path, 'video', 'mp4'); eq([m.fields.title, m.hasLocation], ['', false])
+      eq((await readMeta(src, 'video', 'mp4')).hasLocation, true); eq((await readMeta((await job('metadata', src, { remove: 'location' })).path, 'video', 'mp4')).hasLocation, false)
+    }],
+    ['speed 2x, 0.25x, no pitch', async () => { near((await info((await job('speed', src, { factor: 2 })).path)).duration, 3, 0.1); near((await info((await job('speed', mov, { factor: 0.25 })).path)).duration, 8, 0.3); near((await info((await job('speed', src, { factor: 4, keepPitch: false })).path)).duration, 1.5, 0.1); await job('speed', silent, { factor: 1.5 }) }],
+    ['rotate and flip', async () => { const r = await job('rotate', src, { steps: ['right'] }); const i = await info(r.path); eq([i.width, i.height], [720, 1280]); await job('rotate', webm, { steps: ['half', 'fliph'] }) }],
+    ['mute is lossless', async () => { for (const f of [src, mov, mkv, webm, avi]) { const r = await job('mute', f, {}); eq((await info(r.path)).acodec, undefined) } await rejects('mute', silent, {}, /no audio/) }],
+    ['filmstrip and proxy', async () => { eq((await filmstrip(src, 8)).filter(Boolean).length, 8); eq((await info(await proxy(mkv, ctx()))).vcodec, 'h264') }],
+    ['odd sizes and old containers re-encode', async () => { await decodes((await job('rotate', tall, { steps: ['left'] })).path); ok((await job('edit', wmv, NEUTRAL)).path.endsWith('.mp4'), 'mp4'); await decodes((await job('trim', avi, { start: 0.5, end: 1.5 })).path) }],
+    ['progress is real and rises', async () => { const seen: number[] = []; await runJob({ op: 'compress', files: [src], params: { quality: 50, codec: 'hevc' }, dest: { dir: O } }, { ...ctx(), progress: (f) => seen.push(f) }); ok(seen.length >= 3 && seen.every((v, i) => !i || v >= seen[i - 1]) && seen.at(-1) === 1, JSON.stringify(seen.slice(0, 9))); return `${seen.length} updates` }],
+  ])
+}
+
+async function errors() {
+  await t('unsupported extension', async () => { const p = path.join(S, 'a.docx'); await fs.writeFile(p, 'x'); await probeFile(p).then(() => { throw new Error('accepted') }, (e) => ok(/not supported/.test(e.message), e.message)) })
+  for (const n of ['junk.jpg', 'junk.png', 'junk.heic', 'junk.mp4', 'junk.mkv']) await t(`corrupt ${n}`, async () => { const p = path.join(S, n); await fs.writeFile(p, Buffer.from('this is not media at all '.repeat(50))); return rejects(n.endsWith('4') || n.endsWith('v') ? 'mute' : 'resize', p, { mode: 'percent', percent: 50 }, /damaged|not an image/) })
+  await t('truncated jpeg, png and mp4', async () => {
+    const j = path.join(S, 'cut.jpg'), g = path.join(S, 'cut.png'), noise = sharp({ create: { width: 900, height: 900, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 40 } } as any })
+    for (const [p, b] of [[j, await noise.clone().jpeg().toBuffer()], [g, await noise.clone().png().toBuffer()]] as const) { await fs.writeFile(p, b.subarray(0, b.length >> 1)); await rejects('convert', p, { format: 'webp', quality: 80 }, /damaged/) }
+    const v = path.join(S, 'cut.mp4'); await ff('-f', 'lavfi', '-i', 'testsrc2=d=2', v); const b = await fs.readFile(v); await fs.writeFile(v, b.subarray(0, b.length >> 1)); await rejects('mute', v, {}, /damaged/)
+  })
+  await t('missing file', () => rejects('mute', path.join(S, 'gone.mp4'), {}, /no longer there/))
+  await t('impossible video target', async () => { const v = path.join(S, 'v.mp4'); await ff('-f', 'lavfi', '-i', 'testsrc2=d=4:s=640x360', v); return rejects('compress', v, { targetBytes: 5000 }, /too small/) })
+  await t('cancel stops FFmpeg and leaves nothing', async () => {
+    const v = path.join(S, 'long.mp4'); await ff('-f', 'lavfi', '-i', 'testsrc2=d=60:s=1280x720:r=30', '-preset', 'ultrafast', v)
+    const out = path.join(dir, 'cancelled'); const ac = new AbortController(); setTimeout(() => ac.abort(), 1500); const t0 = Date.now()
+    await runJob({ op: 'compress', files: [v], params: { quality: 60, codec: 'hevc' }, dest: { dir: out } }, { ...ctx(), signal: ac.signal }).then(() => { throw new Error('finished') }, (e) => eq(e.message, 'Cancelled'))
+    ok(Date.now() - t0 < 4000, 'slow to stop'); eq(await fs.readdir(out), [])
+  })
+  await t('unwritable destination', () => sharp({ create: { width: 90, height: 90, channels: 3, background: '#467' } }).jpeg().toFile(path.join(S, 'fine.jpg')).then(() => runJob({ op: 'resize', files: [path.join(S, 'fine.jpg')], params: { mode: 'percent', percent: 50 }, dest: { dir: 'C:\\Windows\\System32\\config' } }, ctx())).then((r) => { ok(r.errors.length, 'error'); ok(/denied/.test(r.errors[0].message), r.errors[0].message); return r.errors[0].message }))
+  await t('100 megapixel image', async () => { const p = path.join(S, 'huge.jpg'); await sharp({ create: { width: 12000, height: 8400, channels: 3, background: '#467' } }).jpeg().toFile(p); await job('resize', p, { mode: 'percent', percent: 50 }); await job('edit', p, { ...NEUTRAL, contrast: 20 }); return `peak ${(process.resourceUsage().maxRSS / 1024) | 0} MB` })
+}
+
+;(async () => {
+  await fs.rm(dir, { recursive: true, force: true })
+  await fs.mkdir(S, { recursive: true }); await fs.mkdir(O, { recursive: true })
+  await ({ image: images, video: videos, errors } as any)[suite]()
+  console.log(`${suite}: ${pass} passed, ${fail} failed`)
+  process.exit(fail ? 1 : 0)
+})()

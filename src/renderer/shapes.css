@@ -1,0 +1,25 @@
+/* The optional shapes: clouds, a moon and stars. They never sit behind words, where a small star would look like the dot of an Arabic letter. */
+.away * { animation-play-state: paused !important; }
+.shapes { position: absolute; pointer-events: none; overflow: clip; }
+.shapes i { position: absolute; width: var(--s); height: var(--s); border-radius: 50%; background: #fff3d2; animation: twinkle 5s ease-in-out infinite; }
+@keyframes twinkle { 50% { opacity: .2; transform: scale(.6); } }
+.shapes img { position: absolute; height: auto; } .cloud, .charms .puff { filter: var(--clouds); } .shapes .friend { animation: float 6s ease-in-out infinite; } @keyframes float { 50% { transform: translateY(-5px) rotate(2deg); } }
+
+/* The window where you work on a file: behind the picture, and the tool's drawing beside its line. */
+.app { position: relative; } .app > :not(.shapes) { position: relative; }
+.app > .shapes { inset: 44px 0 0; inset-inline-end: 332px; } .app .moon, .app .friend { display: none; }
+.app .cloud.one { width: 230px; left: -34px; bottom: -52px; } .app .cloud.two { width: 270px; right: -60px; bottom: -48px; }
+.hello:has(img) { min-height: 68px; display: flex; align-items: center; padding-inline-end: 104px !important; } .hello img { position: absolute; inset-inline-end: 8px; top: -26px; width: 92px; height: 92px; object-fit: contain; }
+.app:has(.hello img) .side { margin-top: 22px; }
+
+/* Settings: under the menu, where there is nothing to read. */
+.menu { position: relative; } .menu .shapes { inset: auto 0 0; height: 218px; }
+.menu .moon { width: 46px; top: 14px; inset-inline-end: 22px; } .menu .friend { width: 84px; left: 50%; margin-left: -46px; bottom: 60px; } .menu .cloud.one { width: 190px; left: 50%; margin-left: -99px; bottom: -14px; } .menu .cloud.two { display: none; }
+@media (max-width: 799px), (max-height: 600px) { .menu .shapes { display: none; } }
+
+/* The wheel: beside it, never over a tool. */
+.charms { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
+.charms img { position: absolute; height: auto; } .charms .moon { left: 512px; top: 72px; width: 54px; rotate: -8deg; } .charms .puff { left: 24px; top: 474px; width: 92px; }
+.opening .charms { animation: charm .3s var(--ease) .12s both; } @keyframes charm { from { opacity: 0; transform: translateY(10px); } }
+.star { position: absolute; width: 16px; height: 16px; background: #fff0cc; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); animation: twinkle 3.6s ease-in-out infinite; }
+.s1 { left: 566px; top: 150px; } .s2 { left: 34px; top: 446px; width: 13px; height: 13px; animation-delay: -1.3s; } .s3 { left: 482px; top: 62px; width: 11px; height: 11px; animation-delay: -2.4s; }

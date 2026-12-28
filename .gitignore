@@ -1,0 +1,14 @@
+node_modules
+dist
+release
+website/site
+# downloaded and checked by build/parts.mjs
+models/**/*.onnx
+# only on the developer's PC
+tools
+old-designs
+previews
+store-test*
+NOVI App
+*.lnk
+.claude

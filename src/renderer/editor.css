@@ -1,0 +1,99 @@
+@import './theme.css';
+/* The window where you work on a file: your picture on a plain background, and one quiet panel. */
+:root { --paper: var(--text); --paper-2: var(--soft); --track: var(--well); }
+body { font: 500 13px/1.45 Inter, 'Segoe UI', sans-serif; background: var(--bg); }
+.app { height: 100%; display: grid; grid-template: 44px minmax(0, 1fr) / minmax(0, 1fr) 316px; }
+.bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 0 150px 0 8px; -webkit-app-region: drag; }
+.bar button { -webkit-app-region: no-drag; }
+.bar .logo { width: 30px; height: 30px; flex: none; }
+.bar .tool { font: 700 17px/1 Baloo, 'Segoe UI', sans-serif; letter-spacing: .02em; padding-top: 3px; }
+.bar .file { color: var(--paper-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon { width: 32px; height: 32px; border-radius: 9px; padding: 0; display: grid; place-items: center; color: var(--text); transition: background .2s, color .2s; }
+.icon:hover:not(:disabled) { background: var(--act); color: #fff; } .icon:disabled { opacity: .3; }
+
+.main { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding-block: 8px 22px; padding-inline: 24px; gap: 14px; }
+.stage { flex: 1; min-height: 0; position: relative; display: grid; place-items: center; }
+.frame { position: relative; }
+.frame > img, .frame > video, .frame > canvas { display: block; width: 100%; height: 100%; border-radius: 3px; }
+.frame.alpha { background: repeating-conic-gradient(#55585d 0 25%, #6c7075 0 50%) 0 0 / 18px 18px; }
+.real, .real img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 3px; } .real { background: var(--well); }
+.over { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; touch-action: none; }
+.wait { position: absolute; display: grid; justify-items: center; gap: 10px; max-width: 80%; padding: 16px 24px; border-radius: 14px; background: var(--panel); font: 620 16px/1.4 Baloo, 'Segoe UI', sans-serif; text-align: center; }
+.wait progress { width: 200px; }
+progress { appearance: none; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--well); }
+progress::-webkit-progress-bar { background: var(--well); } progress::-webkit-progress-value { background: var(--pick); border-radius: 3px; }
+.busy { position: absolute; inset-inline-end: 8px; top: 8px; padding: 4px 12px 3px; border-radius: 10px; background: var(--pick); color: var(--on-pick); font: 650 13.5px/1.4 Baloo, 'Segoe UI', sans-serif; z-index: 1; }
+.strip { display: flex; gap: 7px; overflow-x: auto; padding: 3px; flex: none; }
+.strip button { flex: none; width: 66px; height: 46px; border-radius: 9px; overflow: hidden; padding: 0; opacity: .7; }
+.strip button[aria-pressed=true] { opacity: 1; box-shadow: 0 0 0 3px var(--pick); }
+.strip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* The panel: groups under each other, a thin line between them. */
+.side { min-height: 0; display: flex; flex-direction: column; margin-block: 8px 16px; margin-inline-end: 16px; padding: 16px 0 14px; border-radius: 16px; background: var(--panel); }
+.hello { flex: none; position: relative; padding: 0 18px 12px; } .hello p { font: 680 17px/1.3 Baloo, 'Segoe UI', sans-serif; text-wrap: balance; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; padding-inline: 18px; scrollbar-width: thin; scrollbar-color: var(--dim) transparent; }
+.plate { display: grid; gap: 11px; } .scroll .plate { padding: 14px 0 16px; border-top: 1px solid var(--line); }
+.plate h2 { font: 660 14.5px/1.25 Baloo, 'Segoe UI', sans-serif; }
+.plate p { font-size: 12.5px; color: var(--paper-2); }
+.plate.dim { opacity: .5; }
+.row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.row > label { flex: 1; min-width: 0; }
+.big { font: 700 26px/1.15 Baloo, 'Segoe UI', sans-serif; font-variant-numeric: tabular-nums; }
+
+.slider { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; }
+.slider span { font-size: 12.5px; } .slider output { font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--paper-2); }
+.slider input { grid-column: 1 / -1; }
+.choice { flex-wrap: wrap; gap: 2px; }
+.choice button { min-width: 44px; height: 30px; padding: 1px 9px 0; font: 620 13.5px Baloo, 'Segoe UI', sans-serif; }
+.c3, .c4, .c5 { display: grid; grid-template-columns: repeat(3, 1fr); } .c4 { grid-template-columns: repeat(4, 1fr); } .c5 { grid-template-columns: repeat(5, 1fr); }
+.c4 button, .c5 button { min-width: 0; padding: 0; }
+.c5 button { font-size: 12.8px; }
+.choice.icons button { display: grid; place-items: center; padding: 0; flex: 1 0 38px; min-width: 36px; }
+.field { display: grid; gap: 4px; font-size: 12.5px; }
+.field input, .field textarea, .field select, .num { width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--well); color: var(--paper); user-select: text; }
+.field textarea { height: 62px; padding: 7px 10px; resize: vertical; }
+.num { text-align: end; font-variant-numeric: tabular-nums; }
+.unit { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.swatches button, .swatches input { width: 25px; height: 25px; border-radius: 50%; padding: 0; border: 0; box-shadow: 0 0 0 1px rgba(200, 216, 255, .4); }
+.swatches button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4.5px var(--pick); }
+.swatches input { appearance: none; overflow: hidden; background: conic-gradient(#e33, #ea3, #3c4, #3ad, #43e, #e3a, #e33); }
+.swatches input::-webkit-color-swatch { opacity: 0; }
+.swatches input.own { background: var(--c); }
+.check { gap: 11px; font: 640 14px/1.4 Baloo, 'Segoe UI', sans-serif; } .check input { width: 38px; height: 22px; border-radius: 11px; } .check input::after { width: 16px; height: 16px; top: 3px; inset-inline-start: 3px; } .check input:checked::after { transform: translateX(16px); }
+.check small { font: 450 12.5px/1.45 Inter, 'Segoe UI', sans-serif; color: var(--paper-2); }
+.btn { min-height: 32px; padding: 1px 14px 0; border-radius: 10px; background: var(--act); color: #fff; font: 640 13.5px Baloo, 'Segoe UI', sans-serif; transition: background .15s; }
+.btn:hover:not(:disabled) { background: var(--act-hi); } .btn:disabled { opacity: .45; }
+.go { flex: none; padding: 10px 18px 0; border-top: 1px solid var(--line); display: grid; gap: 10px; }
+.go .plate select { height: 28px; border: 0; background: none; font-weight: 600; max-width: 178px; text-align: end; text-overflow: ellipsis; }
+.go .plate option, .field option { background: var(--well); color: var(--paper); }
+.export { min-height: 48px; padding: 2px 14px 0; border-radius: 12px; background: var(--pick); color: var(--on-pick); font: 700 17px/1.2 Baloo, 'Segoe UI', sans-serif; transition: background .15s; }
+.export:hover:not(:disabled) { background: var(--pick-hi); } .export:disabled { background: var(--well); color: var(--soft); }
+.error { border-radius: 10px; padding: 10px 14px; background: #8a1f45; color: #fff; font-size: 12.5px; }
+.meta { display: grid; gap: 1px; font-size: 12px; user-select: text; }
+.meta summary { font-weight: 650; padding: 5px 0; }
+.meta div { display: grid; grid-template-columns: 112px 1fr; gap: 8px; padding: 2px 0; } .meta div span:last-child { overflow-wrap: anywhere; color: var(--paper-2); }
+
+.player { flex: none; display: grid; gap: 8px; }
+.ctl { display: flex; align-items: center; gap: 6px; }
+.ctl time { font-variant-numeric: tabular-nums; font-size: 13px; color: #fff; margin: 0 6px; }
+.ctl time i { font-style: normal; color: var(--paper-2); }
+.ctl .play { border-radius: 50%; width: 38px; height: 38px; background: var(--pick); color: var(--on-pick); } .ctl .play:hover:not(:disabled) { background: var(--pick-hi); }
+.ctl input { width: 78px; --a: 0%; } .grow { flex: 1; }
+.line { position: relative; height: 54px; margin: 0 9px; touch-action: none; }
+.film { position: absolute; inset: 0; border-radius: 8px; overflow: hidden; display: flex; background: var(--well); }
+.film img, .film i { flex: 1; min-width: 0; height: 100%; object-fit: cover; }
+.cut { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--well) 78%, transparent); pointer-events: none; }
+.span { position: absolute; top: -2px; bottom: -2px; border: solid var(--pick); border-width: 3px 0; pointer-events: none; }
+.handle { position: absolute; top: -2px; bottom: -2px; width: 13px; margin-left: -6px; border-radius: 5px; background: var(--pick); display: grid; place-items: center; padding: 0; cursor: ew-resize; }
+.handle::after { content: ''; width: 2px; height: 18px; border-radius: 1px; background: var(--on-pick); }
+.head { position: absolute; top: -6px; bottom: -6px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px rgba(10, 16, 48, .6); pointer-events: none; }
+
+/* Right to left. The panel changes sides by itself; pictures, drawing areas and the timeline keep their direction, and so do sizes and times. */
+[dir=rtl] .bar { padding: 0 150px 0 8px; } /* Windows keeps its buttons on the right */
+[dir=rtl] .check input:checked::after { transform: translateX(-16px); }
+[dir=rtl] .player input[type=range]::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--pick) var(--b), var(--track) var(--b)); }
+.frame, .over { direction: ltr; }
+.big, .slider output { unicode-bidi: plaintext; }
+[dir=rtl] .big { text-align: right; }
+[lang=ar] body, [lang=ar] :is(.plate p, .slider span, .field, .check small) { font-size: 13.5px; }

@@ -1,0 +1,116 @@
+{
+  "name": "novi",
+  "productName": "NOVI",
+  "version": "1.6.2",
+  "description": "Radial file actions for images and videos on Windows",
+  "main": "dist/main.js",
+  "private": true,
+  "author": "NOVI",
+  "license": "GPL-3.0-or-later",
+  "dependencies": {
+    "exiftool-vendored.exe": "^13.69.0",
+    "ffmpeg-ffprobe-static": "^6.1.2-rc.1",
+    "libheif-js": "^1.23.7",
+    "onnxruntime-node": "^1.31.1",
+    "pdf-lib": "^1.17.1",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "^6.0.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^1.96.0",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2"
+  },
+  "scripts": {
+    "start": "node build/icon.mjs && node build.mjs && electron .",
+    "build": "node build/icon.mjs && node build.mjs",
+    "parts": "node build/parts.mjs",
+    "typecheck": "tsc -p .",
+    "test:engine": "node build.mjs test && node test/run.mjs engine",
+    "test:app": "npm run build && node test/run.mjs app",
+    "dist": "npm run build && electron-builder --win nsis --x64",
+    "dist:store": "npm run build && set ELECTRON_BUILDER_WINDOWS_KITS_PATH=%CD%\\tools\\windows-kit&& electron-builder --win appx --x64"
+  },
+  "build": {
+    "appId": "app.novi.desktop",
+    "productName": "NOVI",
+    "copyright": "GPL-3.0-or-later",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/main.js",
+      "dist/preload.js",
+      "dist/engine.js",
+      "dist/icon.ico",
+      "dist/novi-helper.exe",
+      "dist/ui/**",
+      "THIRD-PARTY.md",
+      "LICENSE",
+      "!**/*.map",
+      "!**/*.d.ts",
+      "!node_modules/onnxruntime-node/bin/napi-v6/{darwin,linux}/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**",
+      "!node_modules/onnxruntime-node/script/**",
+      "!node_modules/pdf-lib/{dist,es,src,ts3.4}/**",
+      "!node_modules/libheif-js/libheif/**",
+      "!node_modules/exiftool-vendored.exe/bin/exiftool_files/Licenses_Strawberry_Perl.zip"
+    ],
+    "asarUnpack": [
+      "dist/novi-helper.exe",
+      "node_modules/ffmpeg-ffprobe-static/**",
+      "node_modules/exiftool-vendored.exe/**",
+      "node_modules/@img/**",
+      "node_modules/sharp/**",
+      "node_modules/onnxruntime-node/**"
+    ],
+    "extraResources": [
+      {
+        "from": "models",
+        "to": "models"
+      }
+    ],
+    "npmRebuild": false,
+    "electronLanguages": [
+      "en-US"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "appx": {
+      "identityName": "NOVI.NOVI",
+      "publisher": "CN=NOVI",
+      "publisherDisplayName": "NOVI",
+      "applicationId": "NOVI",
+      "displayName": "NOVI",
+      "backgroundColor": "transparent",
+      "languages": [
+        "en-US",
+        "ar"
+      ],
+      "minVersion": "10.0.17763.0",
+      "maxVersionTested": "10.0.26100.0",
+      "customExtensionsPath": "build/store-extensions.xml",
+      "artifactName": "NOVI-Store-${version}.msix"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "NOVI-Setup-${version}.${ext}",
+      "deleteAppDataOnUninstall": false,
+      "installerSidebar": "build/sidebar.bmp",
+      "uninstallerSidebar": "build/sidebar.bmp"
+    }
+  }
+}

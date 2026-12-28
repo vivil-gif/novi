@@ -1,0 +1,21 @@
+@font-face { font-family: 'Inter'; src: url('../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'); font-weight: 100 900; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212, U+2215; }
+@font-face { font-family: 'Inter'; src: url('../../node_modules/@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2'); font-weight: 100 900; unicode-range: U+0100-0130, U+0132-0151, U+0154-02BA, U+1E00-1EFF; }
+@font-face { font-family: 'Baloo'; src: url('../../website/src/fonts/baloo-bhaijaan-2-latin-wght-normal.woff2'); font-weight: 400 800; unicode-range: U+0000-00FF, U+2013-2014, U+2018-201E, U+2026; }
+@font-face { font-family: 'Baloo'; src: url('../../website/src/fonts/baloo-bhaijaan-2-arabic-wght-normal.woff2'); font-weight: 400 800; unicode-range: U+0600-06FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFF; }
+:root {
+  --void: #0b0b0f; --hub: #4b4d51; --rim: #85888c;
+  --seg: #c3c8cc; --seg-hi: #d9dee2; --seg-lo: #aeb3b8;
+  --ink: #0c0d10; --ink-2: #42464b; --paper: #edf0f2; --paper-2: #a2a8ae;
+  --blue: #2a78f0; --blue-glow: #4a9bff;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+* { box-sizing: border-box; margin: 0; }
+html, body, #root { height: 100%; }
+body { font: 500 13px/1.45 'Inter', 'Segoe UI', sans-serif; color: var(--paper); user-select: none; overflow: hidden; -webkit-font-smoothing: antialiased; cursor: default; }
+button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button { border: 0; background: none; cursor: default; }
+:focus-visible { outline: 2px solid var(--blue-glow); outline-offset: 2px; }
+/* Arabic letters are joined, so nothing may space them apart. */
+[lang=ar], [lang=ar] * { letter-spacing: 0 !important; }
+[dir=rtl] .flip { transform: scaleX(-1); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; } }
