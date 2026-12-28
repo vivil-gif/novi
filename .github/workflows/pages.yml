@@ -1,12 +1,46 @@
-# Puts the website online after a release is published.
+# Puts the website online. It waits until the version in package.json has a published release, so its download button always works.
+# GitHub lets the website be updated from the main branch only, so publishing a release starts this again on main.
 name: Website
 on:
   release:
     types: [published]
+  push:
+    branches: [main]
+    paths: ['website/**', 'package.json', '.github/workflows/pages.yml']
+  workflow_dispatch:
 permissions: {}
-concurrency: pages
 jobs:
+  again:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run pages.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+  ready:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      yes: ${{ steps.look.outputs.yes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .html_url; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "No published release $tag yet, so the website stays as it is."; fi
   site:
+    needs: ready
+    if: needs.ready.outputs.yes == 'true'
+    concurrency: pages
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
