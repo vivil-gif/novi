@@ -16,10 +16,10 @@ export const en = {
   bgH: 'Bye-bye, backgrounds!',
   bgP: 'Want to remove a background? Just one click and poof! It’s gone, just like in the picture :3',
   bgDrag: 'Drag the star!', bgLabel: 'Compare the picture before and after REMOVE BG',
-  tH: 'Wanna see what’s inside? {Here ya go ✨}', tP: 'The wheel changes depending on the file you click on. Spin it to explore all the tools!', pics: 'Pictures', vids: 'Videos',
+  tH: 'Wanna see what’s inside? {Here ya go}', tP: 'The wheel changes depending on the file you click on. Spin it to explore all the tools!', pics: 'Pictures', vids: 'Videos',
   saveAs: 'Turn it into', fPics: 'PNG, JPEG, WEBP, HEIC, AVIF, TIFF, BMP or PDF', fVids: 'MP4, MOV, MKV, WEBM, AVI or GIF. Just the sound? MP3, M4A, WAV or FLAC.',
   wH: 'Sometimes NOVI needs a tiny bit of help!', wP: 'Some things take just one move, like changing an image’s format! But for things like trimming a video, you’ll get to tweak everything just the way you like it ✨⭐', wAlt: 'NOVI’s trim window: a video of a blue toy star, with handles on the timeline for the start and end.',
-  pH: 'Everything stays with you!', p1: 'NOVI does all its magic right on your PC! No account, no ads, no funny business! WOOOAHHH!!', p2: 'And don’t worry, your original files won’t disappear! NOVI makes a new copy, so your original stays safe. Changed your mind? Undo it and the new file goes bye-bye to the trash! 😿', pMore: 'Peek at the privacy page',
+  pH: 'Everything stays with you!', p1: 'NOVI does all its magic right on your PC! No account, no ads, no funny business! WOOOAHHH!!', p2: 'And don’t worry, your original files won’t disappear! NOVI makes a new copy, so your original stays safe. Changed your mind? Undo it and the new file goes bye-bye to the trash! 😢', pMore: 'Peek at the privacy page',
   gH: 'Tiny things to know ⭐',
   good: [
     ['What do I need for the magic?', 'A 64-bit PC with Windows 10 (version 1809 or later) or Windows 11, plus a mouse or touchpad. That’s it!'],
@@ -60,7 +60,7 @@ export const ar = {
   tH: 'لو تبا تعرف وش بالعجلة {تفضل}', tP: 'العجلة تتغير على حسب الملف الذي ضغطت عليه برضو لف عشان تمشي بين الادوات', pics: 'الصور', vids: 'الفيديو',
   saveAs: 'حوّلها إلى', fPics: 'PNG أو JPEG أو WEBP أو HEIC أو AVIF أو TIFF أو BMP أو PDF', fVids: 'MP4 أو MOV أو MKV أو WEBM أو AVI أو GIF، والصوت لحاله MP3 أو M4A أو WAV أو FLAC.',
   wH: 'بحالات بسيطة نوفي ما يقدر يسوي كل الشغل!', wP: 'بعض الحاجات تتم بحركة وحدة مثل تغيير صيغة الصورة، بس لما تبو تقصو مقطع او غيره يحتاج منكم تعدلو على راحتكم ✨⭐', wAlt: 'نافذة الاقتطاع في NOVI: فيديو لنجمة زرقاء، ومقبضان على الشريط الزمني لتحديد البداية والنهاية.',
-  pH: 'كل حاجة حتكون عندك', p1: 'نوفي كل شغله يكون على جهازك وما يحتاج تسوي حساب وما بوه اعلانات! ووواهههه!!', p2: 'برضو الحاجة الاصلية ماراح تنحذف يعني حتجي نسخة جديدة اما لو ما حبيته وتراجعت بيروح للقمامة! 😿', pMore: 'شوف صفحة الخصوصية',
+  pH: 'كل حاجة حتكون عندك', p1: 'نوفي كل شغله يكون على جهازك وما يحتاج تسوي حساب وما بوه اعلانات! ووواهههه!!', p2: 'برضو الحاجة الاصلية ماراح تنحذف يعني حتجي نسخة جديدة اما لو ما حبيته وتراجعت بيروح للقمامة! 😢', pMore: 'شوف صفحة الخصوصية',
   gH: 'حاجات صغنونة لازم تعرفوها ⭐',
   good: [
     ['وش احتاج عشان السحر؟', 'جهاز 64 بت عليه Windows 10 (إصدار 1809 أو أحدث) أو Windows 11، ومعاه ماوس أو لوحة لمس. بس كذا!'],

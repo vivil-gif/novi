@@ -26,9 +26,13 @@ const icon = (n) => { if (!L[n]) throw new Error('no icon ' + n); return renderT
 const esc = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
 const words = (s) => s.replace(/[A-Z]{2,}( [A-Z]{2,})*/, (m) => m[0] + m.slice(1).toLowerCase()).replace(/ bg$/i, ' background') // the list reads as text, not as buttons
 
-// The words in text.mjs carry little faces, emoji and {marks}. The page shows only the words.
-const mark = '(?:[\\u2066-\\u2069]?:3[\\u2066-\\u2069]?|\\p{Extended_Pictographic}\\uFE0F?)', gone = (re, to) => [new RegExp(re, 'gu'), to]
-const plain = (s) => [...(/[.!?؟]/.test(s) ? [gone(`(?<=[\\p{L}\\p{M}])\\}? *(?:${mark}\\}? *)+(?=$|\\s*[A-Z])`, '. ')] : []), gone(mark, ''), [/[{}]/g, ''], [/ +([!?.،؟])/g, '$1'], [/ {2,}/g, ' ']].reduce((x, [re, to]) => x.replace(re, to), s).trim()
+// The words in text.mjs carry little faces, emoji and {marks}. The page keeps the sad face, and draws ✨, ⭐ and {marks} as stars in the site's silver.
+// Until the page is written, a private character stands for each star (\uE000) and for the start and end of a {mark} (\uE001, \uE002).
+const mark = '(?:[\\u2066-\\u2069]?:3[\\u2066-\\u2069]?|(?!😢)\\p{Extended_Pictographic}\\uFE0F?)', gone = (re, to) => [new RegExp(re, 'gu'), to]
+const stars = (m) => '\uE000'.repeat((m.match(/[✨⭐]/gu) ?? []).length)
+const plain = (s) => [...(/[.!?؟]/.test(s) ? [gone(`(?<=[\\p{L}\\p{M}]) *(?:${mark} *)+(?=$|\\s*[A-Z])`, (m) => `. ${stars(m)} `)] : []), gone(mark, stars), [/\{/g, '\uE001'], [/\}/g, '\uE002'], [/ +([!?.،؟])/g, '$1'], [/ {2,}/g, ' '], [/ (?=[\uE000😢])/gu, '\u00A0']].reduce((x, [re, to]) => x.replace(re, to), s).trim()
+const star = (n) => renderToStaticMarkup(createElement(L[n], { size: '1em', fill: 'currentColor', strokeWidth: 2.5, 'aria-hidden': true }))
+const starry = (html) => html.replace(/\uE000+/g, (m) => `<span class="stars">${star('Star').repeat(m.length)}</span>`).replaceAll('\uE001', '<span class="magic">').replaceAll('\uE002', star('Star') + star('Sparkle').repeat(2) + '</span>')
 const plainAll = (x, k) => (k === 'saved' ? x : typeof x === 'string' ? plain(x) : Array.isArray(x) ? x.map((y) => plainAll(y)) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([n, y]) => [n, plainAll(y, n)])) : x)
 
 for (const lang of ['en', 'ar']) {
@@ -40,7 +44,7 @@ for (const lang of ['en', 'ar']) {
   const row = (d) => ([n, i], k) => `<li>${icon(i)}<div><b>${esc(n === 'GIF' ? n : lang === 'en' ? words(n) : t(n))}</b><span>${esc(d[k])}</span></div></li>`
   const art = (n, w, h, cls = '', lazy = true) => `<img class="${cls || n}" src="${up}img/world/${n}.webp" alt="" width="${w}" height="${h}" draggable="false"${lazy ? ' loading="lazy"' : ''}>`
   const sky = (inside) => `<div class="sky" aria-hidden="true">${inside}</div>`, bank = (k) => `<div class="bank ${k}" aria-hidden="true"></div>`
-  const page = (file, title, desc, body, extra = '') => writeFileSync(path.join(out, lang === 'en' ? '' : 'ar', file), `<!doctype html>
+  const page = (file, title, desc, body, extra = '') => writeFileSync(path.join(out, lang === 'en' ? '' : 'ar', file), starry(`<!doctype html>
 <html lang="${lang}" dir="${s.dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; font-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
 <title>${title}</title><meta name="description" content="${esc(desc)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta name="theme-color" content="#0d0e10">
@@ -49,7 +53,7 @@ for (const lang of ['en', 'ar']) {
 <header class="top"><a class="brand" href="./" aria-label="${s.home}"><img src="${up}img/logo-small.webp" alt="" width="40" height="40">NOVI</a>
 <nav aria-label="${s.nav}"><a href="./#tools">${s.tools}</a><a href="privacy"${file === 'privacy.html' ? ' aria-current="page"' : ''}>${s.privacy}</a><a lang="${s.otherLang}" href="${to(file)}">${s.other}</a></nav></header>
 <main id="main">${body}</main>
-<footer><p>${s.foot}${repo ? ` <a href="${home}">${s.code}</a>` : ''}</p><p>${s.trade}</p></footer></body></html>`)
+<footer><p>${s.foot}${repo ? ` <a href="${home}">${s.code}</a>` : ''}</p><p>${s.trade}</p></footer></body></html>`))
 
   page('index.html', s.title, s.desc, `
 <section class="hero">${sky(art('cloud-b', 720, 268, 'drift one', false) + art('cloud-a', 720, 402, 'drift two', false))}<div class="say"><h1>${s.h1}</h1><p>${s.lead}</p>${cta}<small>${s.free}</small></div>

@@ -1,7 +1,7 @@
 @font-face { font-family: 'Baloo'; src: url(fonts/baloo-bhaijaan-2-latin-wght-normal.woff2); font-weight: 400 800; font-display: swap; unicode-range: U+0000-00FF, U+2013-2014, U+2018-201E, U+2026; }
 @font-face { font-family: 'Baloo'; src: url(fonts/baloo-bhaijaan-2-arabic-wght-normal.woff2); font-weight: 400 800; font-display: swap; unicode-range: U+0600-06FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFF; }
 @font-face { font-family: 'Inter'; src: url(fonts/inter-latin-wght-normal.woff2); font-weight: 100 900; font-display: swap; }
-/* The wheel's colors from top to bottom: near black, ring gray clouds, silver for what you press. Only colors and clouds. */
+/* The wheel's colors from top to bottom: near black, ring gray clouds, silver for what you press. Only colors, clouds and a few small stars. */
 :root { --deep: #0d0e10; --night: #121315; --dusk: #26292c; --cloud: #43474b; --paper: #1b1d20; --ink: #17191c; --petal: #c5ccd1; --petal-2: #aab2b8; --mist: #b3b9be; --ring: #1c66dc; --pad: clamp(20px, 6vw, 104px); --w: max(100vw, 1150px); }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
@@ -15,6 +15,10 @@ h2 { font-size: clamp(33px, 4.1vw, 60px); letter-spacing: -.008em; }
 h3 { font-size: 34px; }
 :lang(ar) :is(h1, h2, h3) { letter-spacing: 0; line-height: 1.3; }
 :lang(ar) h1 { font-size: clamp(39px, 4.9vw, 74px); }
+/* Small silver stars around some words. */
+.magic { position: relative; display: inline-block; padding-inline: 1.15em 1.5em; } .magic svg, .stars svg { color: var(--petal); }
+.magic svg { position: absolute; } .magic svg:nth-of-type(1) { font-size: .85em; inset-inline-start: .1em; top: .1em; rotate: -14deg; } .magic svg:nth-of-type(2) { font-size: .8em; inset-inline-end: .35em; top: -.12em; } .magic svg:nth-of-type(3) { font-size: .48em; inset-inline-end: .3em; bottom: .3em; }
+.stars { white-space: nowrap; } .stars svg { font-size: .8em; vertical-align: -.06em; margin-inline-end: .18em; }
 p { text-wrap: pretty; }
 img { -webkit-user-drag: none; }
 a { color: inherit; text-underline-offset: .2em; }
