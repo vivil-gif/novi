@@ -26,7 +26,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      yes: ${{ steps.look.outputs.yes }}
+      released: ${{ steps.look.outputs.released }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,10 +36,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v$(node -p "require('./package.json').version")"
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .html_url; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "No published release $tag yet, so the website stays as it is."; fi
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq .html_url; then echo "released=true" >> "$GITHUB_OUTPUT"; else echo "No published release $tag yet, so the website stays as it is."; fi
   site:
     needs: ready
-    if: needs.ready.outputs.yes == 'true'
+    if: needs.ready.outputs.released == 'true'
     concurrency: pages
     runs-on: ubuntu-24.04
     timeout-minutes: 15
