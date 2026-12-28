@@ -76,4 +76,13 @@ ${bank('back last')}`, `<script src="${up}demo.js" defer></script>`)
 
   page('privacy.html', s.pTitle, s.pDesc, `<section class="door"><div><h1>${s.ph1}</h1><p>${s.upd}</p></div></section>${bank('front')}<article class="policy"><p class="short">${s.short}</p>${s.policy.map(([h, ps]) => `<h2>${h}</h2>${ps.map((p) => `<p>${p}</p>`).join('')}`).join('')}</article>`)
 }
+// A short address for the installer: <website>/download starts the download from the locked GitHub release.
+if (repo) {
+  mkdirSync(path.join(out, 'download'))
+  writeFileSync(path.join(out, 'download/index.html'), `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self'">
+<meta http-equiv="refresh" content="1; url=${installer}"><title>NOVI</title><link rel="icon" href="../img/icon.png"><link rel="stylesheet" href="../style.css"></head>
+<body><header class="top"><a class="brand" href="../index.html"><img src="../img/logo-small.webp" alt="" width="40" height="40">NOVI</a></header>
+<main><section class="get"><h2>NOVI ${version}</h2><a class="cta" href="${installer}">${plain(text.en.get)} / <span lang="ar" dir="rtl">${plain(text.ar.get)}</span></a></section></main></body></html>`)
+}
 console.log('website built in ' + out)
