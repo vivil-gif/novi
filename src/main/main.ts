@@ -19,7 +19,8 @@ const WHEEL = { w: 640, h: 712, cy: 320 } // cy: distance from the window top to
 protocol.registerSchemesAsPrivileged([{ scheme: 'novi', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
 // Chromium follows every window and pointer movement on the PC to learn which windows are covered. That woke NOVI up to hundreds of times a second.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
-if (!process.windowsStore) app.setAppUserModelId('app.novi.desktop') // a Store app already has its own
+// A Store app already has its own. A copy run from the code gets another one: Electron puts a shortcut with it in the Start menu, and Windows would show Electron's logo for the real NOVI.
+if (!process.windowsStore) app.setAppUserModelId(app.isPackaged ? 'app.novi.desktop' : 'app.novi.desktop.test')
 if (!app.requestSingleInstanceLock()) app.exit(0)
 
 let wheel: BrowserWindow | null = null
