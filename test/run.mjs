@@ -6,7 +6,13 @@ import os from 'node:os'
 import path from 'node:path'
 import sharp from 'sharp'
 const work = path.join(os.tmpdir(), 'novi-tests')
-const go = (args, env = {}) => new Promise((res) => { let o = ''; const p = spawn('node', args, { env: { ...process.env, ...env } }); p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('close', (c) => { console.log(o); res(c) }) })
+// On GitHub a failure also becomes a note on the build's page, which can be read without signing in.
+const tell = (args, code, out) => {
+  if (!process.env.GITHUB_ACTIONS || !code) return
+  const lines = out.split(/\r?\n/).filter((l) => l.startsWith('FAIL')), note = lines.length ? lines.slice(0, 8) : [`ended with ${code}: ` + out.trim().split(/\r?\n/).slice(-6).join(' | ')]
+  for (const l of note) console.log(`::error title=${path.basename(args[0], path.extname(args[0]))} ${args[1]}::${l.slice(0, 900).replaceAll('%', '%25')}`)
+}
+const go = (args, env = {}) => new Promise((res) => { let o = ''; const p = spawn('node', args, { env: { ...process.env, ...env } }); p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('close', (c) => { console.log(o); tell(args, c, o); res(c) }) })
 // Four at a time: more real windows and encoders than that slow each other past their time limits.
 const pool = async (jobs) => { const r = []; let n = 0; await Promise.all([1, 2, 3, 4].map(async () => { while (n < jobs.length) { const i = n++; r[i] = await jobs[i]() } })); return r }
 let codes
