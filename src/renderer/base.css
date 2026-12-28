@@ -10,6 +10,7 @@
   --ease: cubic-bezier(.2, .8, .2, 1);
 }
 * { box-sizing: border-box; margin: 0; }
+[data-rest] *, [data-rest] *::before, [data-rest] *::after { animation-play-state: paused !important; }
 html, body, #root { height: 100%; }
 body { font: 500 13px/1.45 'Inter', 'Segoe UI', sans-serif; color: var(--paper); user-select: none; overflow: hidden; -webkit-font-smoothing: antialiased; cursor: default; }
 button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }

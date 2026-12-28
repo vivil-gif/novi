@@ -3,7 +3,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { serve } from './release-server.mjs'
 if (!process.env.GITHUB_ACTIONS) throw new Error('This is meant for the GitHub build only.')
@@ -22,6 +22,7 @@ const own = readFileSync(path.join(from, 'win-unpacked/resources/app-update.yml'
 const site = await serve(from), conf = path.join(tmp, 'old.json'), old = path.join(tmp, 'old')
 writeFileSync(conf, JSON.stringify({ ...pkg.build, directories: { ...pkg.build.directories, output: old }, extraMetadata: { version: '1.0.0' }, publish: { provider: 'generic', url: site.url, useMultipleRangeRequest: false } }))
 const b = spawnSync('node', ['node_modules/electron-builder/cli.js', '--win', 'nsis', '--x64', '--publish', 'never', '--config', conf], { encoding: 'utf8' }); if (b.status) fail('building the old version: ' + (b.stdout + b.stderr).slice(-700))
+copyFileSync(path.join(old, 'NOVI-Setup-1.0.0.exe.blockmap'), path.join(from, 'NOVI-Setup-1.0.0.exe.blockmap')) // every release keeps its own list of parts online
 const inst = spawnSync(path.join(old, 'NOVI-Setup-1.0.0.exe'), ['/S', `/D=${home}`], { windowsVerbatimArguments: true }); ok(inst.status === 0 && existsSync(exe) && version().startsWith('1.0.0'), 'the old version is installed')
 
 const app = await electron.launch({ executablePath: exe, args: ['--hidden'] }); app.context().setDefaultTimeout(30000)
@@ -44,4 +45,4 @@ ok(existsSync(path.join(home, 'resources/models/birefnet-lite/model_fp16.onnx'))
 await sleep(6000); ok(running(), 'it keeps running')
 spawnSync('taskkill', ['/IM', 'NOVI.exe', '/T', '/F']); await sleep(2000)
 spawnSync(path.join(home, 'Uninstall NOVI.exe'), ['/S', `_?=${home}`], { windowsVerbatimArguments: true }); ok(!existsSync(exe), 'it uninstalls')
-site.close(); process.exit()
+rmSync(path.join(from, 'NOVI-Setup-1.0.0.exe.blockmap')); site.close(); process.exit()

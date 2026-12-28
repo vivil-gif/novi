@@ -7,6 +7,7 @@
 // Events on stdout, one JSON object per line:
 //   {"sel":[..]}  {"drag":true,"files":[..]}  {"drag":false}
 //   {"hold":[..],"x":,"y":}  {"scroll":±1}  {"release":true,"x":,"y":,"dragged":bool}  {"cancel":true}
+//   {"game":bool}  another program covers a whole screen, so NOVI should rest
 //   {"view":null | {"id","kind","app","name","path","covered","l","t","r","b"}}
 // Coordinates are physical pixels.
 using System;
@@ -42,6 +43,7 @@ static class Helper {
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int how);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
@@ -57,6 +59,14 @@ static class Helper {
   [DllImport("user32.dll")] static extern bool PostThreadMessage(uint thread, uint msg, IntPtr w, IntPtr l);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
+  [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint size, time; }
+  [StructLayout(LayoutKind.Sequential)] struct POWER_THROTTLING { public uint version, control, state; }
+  [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO i);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  [DllImport("kernel32.dll")] static extern bool SetProcessInformation(IntPtr p, int kind, ref POWER_THROTTLING i, int size);
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr p, int flags, StringBuilder s, ref int n);
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
 
   [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -223,10 +233,14 @@ static class Helper {
       if (core == IntPtr.Zero) return null;
       GetWindowThreadProcessId(core, out pid);
     }
-    try {
-      string n = Process.GetProcessById((int)pid).ProcessName, kind;
-      return VIEWERS.TryGetValue(n, out kind) ? new View { hwnd = h, pid = pid, app = n, kind = kind } : null;
-    } catch { return null; }
+    string n = NameOf(pid), kind;
+    return n != null && VIEWERS.TryGetValue(n, out kind) ? new View { hwnd = h, pid = pid, app = n, kind = kind } : null;
+  }
+  /// Asks about this one program. Process.ProcessName would list every program on the PC each time.
+  static string NameOf(uint pid) {
+    IntPtr p = OpenProcess(0x1000, false, pid); if (p == IntPtr.Zero) return null;
+    try { var s = new StringBuilder(1024); int n = s.Capacity; return QueryFullProcessImageName(p, 0, s, ref n) ? Path.GetFileNameWithoutExtension(s.ToString()) : null; }
+    finally { CloseHandle(p); }
   }
 
   // Windows' own list of what is playing, the one behind the volume flyout. It keeps the title and length while a player hides its controls.
@@ -376,7 +390,7 @@ static class Helper {
 
   static bool Same(RECT a, RECT b) { return a.l == b.l && a.t == b.t && a.r == b.r && a.b == b.b; }
   static bool FullScreen(IntPtr h, RECT r) {
-    if (IsZoomed(h)) return false;
+    if (IsZoomed(h) && (GetWindowLong(h, -16) & 0xC00000) == 0xC00000) return false; // maximized with a title bar; some games are maximized without one
     var i = new MONITORINFO { size = Marshal.SizeOf(typeof(MONITORINFO)) };
     return GetMonitorInfo(MonitorFromWindow(h, 2), ref i) && r.l <= i.monitor.l && r.t <= i.monitor.t && r.r >= i.monitor.r && r.b >= i.monitor.b;
   }
@@ -398,7 +412,7 @@ static class Helper {
       view = null;
       if (fg == IntPtr.Zero || (fg == notViewer && now < lookAgain)) { Tell(null); return; }
       View old; view = Identify(fg);
-      if (view == null) { notViewer = fg; lookAgain = now + 600; Tell(null); return; } // a Store app that is still starting has no content window yet
+      if (view == null) { notViewer = fg; lookAgain = ClassOf(fg) == "ApplicationFrameWindow" ? now + 600 : long.MaxValue; Tell(null); return; } // a Store app that is still starting has no content window yet
       if (views.TryGetValue(fg, out old) && old.pid == view.pid) { view = old; view.asked = view.since = 0; view.misses = 0; view.settled = false; } // back to a window seen before
       else { if (views.Count > 40) views.Clear(); views[fg] = view; }
     }
@@ -435,6 +449,30 @@ static class Helper {
     sent = new View { hwnd = v.hwnd, path = v.path, name = v.name, rect = v.rect, covered = v.covered };
     Send(new { view = new { id = v.hwnd.ToInt64(), v.kind, v.app, v.name, v.path, v.covered, v.rect.l, v.rect.t, v.rect.r, v.rect.b } });
   }
+
+  // ---- rest: a game or anything else in full screen has the PC to itself
+
+  static IntPtr front, over; static bool overExplorer, resting; static long nextRest;
+  static void WatchRest(long now, uint app) {
+    IntPtr fg = GetForegroundWindow();
+    if (fg == front && now < nextRest) return;
+    if (fg != front) notViewer = IntPtr.Zero; // a handle can be used again by another window
+    front = fg; nextRest = now + 1000;
+    uint pid; GetWindowThreadProcessId(fg, out pid); RECT r;
+    bool rest = fg != IntPtr.Zero && pid != app && view == null && !IsExplorer(ClassOf(fg)) && DwmGetWindowAttribute(fg, 9, out r, 16) == 0 && FullScreen(fg, r);
+    if (rest == resting) return;
+    resting = rest;
+    var t = new POWER_THROTTLING { version = 1, control = 1, state = rest ? 1u : 0u }; // Windows then keeps this program on its most economical cores
+    try { SetProcessInformation(GetCurrentProcess(), 4, ref t, 12); } catch { }
+    Send(new { game = rest });
+  }
+  /// Files can only be pressed in Explorer and on the desktop, so only there does the button need a close watch.
+  static bool OverExplorer(POINT p) {
+    IntPtr h = GetAncestor(WindowFromPoint(p), 2);
+    if (h != over) { over = h; overExplorer = IsExplorer(ClassOf(h)); }
+    return overExplorer;
+  }
+  static bool Away() { var i = new LASTINPUTINFO { size = 8 }; return GetLastInputInfo(ref i) && unchecked((uint)Environment.TickCount - i.time) > 30000; }
 
   static bool Down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
 
@@ -485,7 +523,7 @@ static class Helper {
 
     int button = GetSystemMetrics(23) != 0 ? 2 : 1, other = button == 1 ? 2 : 1; // swapped mouse buttons
     var clock = Stopwatch.StartNew();
-    bool wasDown = false, dragging = false, holding = false, candidate = false, asked = false;
+    bool ours = false, wasDown = false, dragging = false, holding = false, candidate = false, asked = false;
     long t0 = 0, nextView = 0; POINT p0 = new POINT(), seen = new POINT(); IntPtr root = IntPtr.Zero;
     List<string> files = null; int press = 0;
     // The first question to Explorer is slow because everything is still loading. Ask it before anyone waits for the answer.
@@ -497,8 +535,8 @@ static class Helper {
       if (Math.Abs(p.x - seen.x) > 3 || Math.Abs(p.y - seen.y) > 3) { seen = p; moved = now; }
       if (down && !wasDown) {
         t0 = now; p0 = p; asked = false; press++; files = null; endHold = false;
-        candidate = cfgHold && Down(0x12) == cfgAlt && !Down(0x11) && !Down(0x10);
-        if (candidate) { root = GetAncestor(WindowFromPoint(p), 2); candidate = IsExplorer(ClassOf(root)); }
+        root = GetAncestor(WindowFromPoint(p), 2); ours = IsExplorer(ClassOf(root));
+        candidate = ours && cfgHold && Down(0x12) == cfgAlt && !Down(0x11) && !Down(0x10);
       }
       if (down && candidate && !holding) {
         // A hand is never quite still, and Explorer already calls 4 pixels a drag. Only a quick pull well away from the file is meant as one.
@@ -518,14 +556,16 @@ static class Helper {
         else if (Down(0x1B) || Down(other)) { holding = false; Wheel(false); Send(new { cancel = true }); }
       }
       endHold = false;
-      if (!dragging && down && !candidate && DragImageVisible()) {
+      if (!dragging && down && ours && !candidate && DragImageVisible()) {
         dragging = true; bool quiet = holding; IntPtr r = root;
         work.Add(() => Send(new { drag = true, files = Selection(GetForegroundWindow()), held = quiet }));
       } else if (dragging && !down) { dragging = false; work.Add(() => Send(new { drag = false })); }
       wasDown = down;
+      WatchRest(now, app);
       if (!cfgBadge) { if (view != null) { view = null; Tell(null); } }
       else if (now >= nextView) { nextView = now + 120; WatchViewer(now, app); }
-      ask.WaitOne(down ? 12 : cfgHold ? 30 : 120);
+      // Look often only when it matters: every other look would be a waste of power, above all during a game.
+      ask.WaitOne(down && (ours || holding || dragging) ? 12 : resting ? 150 : down ? 60 : !cfgHold ? 120 : !OverExplorer(p) ? 90 : now - moved > 30000 && Away() ? 150 : 30);
     }
     if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
   }

@@ -5,6 +5,8 @@ import type { Api } from '../main/preload'
 import type { FileInfo } from '../shared/types'
 declare const novi: Api
 export const api = novi
+// A window left open behind a game stops moving. Its video stays paused afterwards, so sound never starts by itself.
+api.on('rest', (on: boolean) => { document.documentElement.toggleAttribute('data-rest', on); if (on) document.querySelectorAll('video').forEach((v) => v.pause()) })
 
 export const Plate = ({ title, children, dim }: { title?: string; children: ReactNode; dim?: boolean }) => <section className={`plate ${dim ? 'dim' : ''}`}>{title && <h2>{t(title)}</h2>}{children}</section>
 

@@ -17,6 +17,8 @@ process.env.NOVI_TMP = TMP // the processing engine inherits this
 const WHEEL = { w: 640, h: 712, cy: 320 } // cy: distance from the window top to the middle of the wheel
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'novi', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }])
+// Chromium follows every window and pointer movement on the PC to learn which windows are covered. That woke NOVI up to hundreds of times a second.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 if (!process.windowsStore) app.setAppUserModelId('app.novi.desktop') // a Store app already has its own
 if (!app.requestSingleInstanceLock()) app.exit(0)
 
@@ -107,16 +109,17 @@ function startHelper() {
       if (m.sel) { selWaiters.forEach((f) => f(m.sel)); selWaiters = [] }
       else if (m.drag === true) onDragStart(m.files, m.held)
       else if (m.drag === false) onDragEnd()
-      else if (m.hold) onHold(m.hold, m)
+      else if ('game' in m) rest(m.game)
+      else if (m.hold) { pressed = true; void onHold(m.hold, m) }
       else if (m.scroll) { if (hold) wheel?.webContents.send('hold-scroll', m.scroll) }
-      else if (m.release) { if (hold) { followPointer(); stopHold(); wheel?.webContents.send('hold-release', m.dragged) } }
-      else if (m.cancel) { if (hold) { stopHold(); wheel?.webContents.send('hold-cancel') } }
+      else if (m.release) { pressed = false; if (hold) { followPointer(); stopHold(); wheel?.webContents.send('hold-release', m.dragged) } }
+      else if (m.cancel) { pressed = false; if (hold) { stopHold(); wheel?.webContents.send('hold-cancel') } }
       else if ('view' in m) { view = m.view; syncBadge() }
     }
   })
   p.stdin!.on('error', () => {})
   p.on('error', () => { helper = null })
-  p.on('exit', () => { helper = null; view = null; syncBadge(); if (hold) { stopHold(); wheel?.hide() } if (!quitting) setTimeout(startHelper, 5000) })
+  p.on('exit', () => { helper = null; view = null; pressed = false; rest(false); syncBadge(); if (hold) { stopHold(); wheel?.hide() } if (!quitting) setTimeout(startHelper, 5000) })
 }
 
 const tell = (line: string) => { if (helper?.stdin?.writable) helper.stdin.write(line + '\n') }
@@ -134,6 +137,8 @@ function onDragStart(files: string[], held: boolean) {
   dragFiles = files.filter(kindOf)
   if (!dragFiles.length || settings.dropTarget === 'off') return
   dragFiles.slice(0, 3).forEach((f) => probe(f).catch(() => {})) // so the preview is ready when the wheel opens
+  clearTimeout(targetGone)
+  if (!target) createTarget()
   if (settings.dropTarget === 'drag') { placeTarget(); target?.showInactive(); target?.setAlwaysOnTop(true, 'screen-saver') }
   target?.webContents.send('dragging', true)
 }
@@ -142,10 +147,31 @@ function onDragEnd() {
   setTimeout(() => {
     dragFiles = []
     target?.webContents.send('dragging', false)
-    if (settings.dropTarget === 'drag') target?.hide()
+    if (settings.dropTarget === 'drag') { target?.hide(); clearTimeout(targetGone); targetGone = setTimeout(syncTarget, 60_000) }
     wheel?.webContents.send('drag-end')
   }, 250)
 }
+
+// ---------------------------------------------------------------- rest
+
+/** While another program fills a screen, such as a game, nothing of NOVI lies over it and the hidden windows give their memory back.
+    The shortcut and holding a file on a second screen still work: the wheel is then made anew. */
+let resting = false, letGo: NodeJS.Timeout
+function rest(on: boolean) {
+  if (on === resting || quitting) return
+  resting = on
+  clearTimeout(letGo)
+  syncTarget()
+  for (const w of [editor, settingsWin]) w?.webContents.send('rest', on) // left open behind the game
+  if (!on) { if (!wheel) createWheel(); return }
+  engine.release()
+  letGo = setTimeout(() => {
+    engine.release()
+    if (wheel && !wheel.isVisible() && !hold && !job && !editor) wheel.destroy()
+    if (badge && !badge.isVisible()) badge.destroy()
+  }, restAfter)
+}
+const restAfter = !app.isPackaged && process.env.NOVI_HELPER ? 300 : 20_000 // a short look at a full-screen video is not worth it
 
 // ---------------------------------------------------------------- windows
 
@@ -214,6 +240,7 @@ function dismissWheel() {
 
 /** While the button is held Explorer keeps the mouse, so the wheel is told where the pointer is. */
 let hold: { timer: NodeJS.Timeout; last: string } | null = null
+let pressed = false // the helper saw a file being held and has not seen it let go
 let fading: NodeJS.Timeout
 const HOLD_SCALE = 0.72 // the wheel wraps the file, so it is smaller than when opened on its own
 
@@ -226,9 +253,12 @@ function followPointer() {
 }
 function stopHold() { if (hold) clearInterval(hold.timer); hold = null }
 
-function onHold(paths: string[], at: { x: number; y: number }) {
+async function onHold(paths: string[], at: { x: number; y: number }) {
   const files = paths.filter(kindOf)
-  if (!files.length || job || !wheel || wheel.webContents.isLoading()) return tell('end')
+  if (!files.length || job) return tell('end')
+  if (!wheel) createWheel()
+  if (wheel!.webContents.isLoading()) { await wheelReady(); if (!pressed || job) return } // just after a rest
+  if (!wheel) return tell('end')
   stopHold(); clearTimeout(fading)
   if (settings.dropTarget === 'drag') target?.hide()
   const c = screen.screenToDipPoint(at), area = screen.getDisplayNearestPoint(c).workArea
@@ -307,8 +337,10 @@ function createTarget() {
   harden(target)
   target.on('closed', () => { target = null })
   target.loadURL('novi://app/target.html')
+  target.webContents.once('did-finish-load', () => { if (dragFiles.length) target?.webContents.send('dragging', true) })
   target.setAlwaysOnTop(true, 'screen-saver')
 }
+let targetGone: NodeJS.Timeout
 function placeTarget() {
   if (!target) return
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
@@ -316,9 +348,10 @@ function placeTarget() {
   target.setBounds({ x: Math.round(area.x + 12 + p.x * (area.width - 116)), y: Math.round(area.y + 12 + p.y * (area.height - 116)), width: 92, height: 92 })
 }
 function syncTarget() {
-  if (settings.dropTarget === 'off') { target?.destroy(); target = null; return }
+  clearTimeout(targetGone)
+  if (settings.dropTarget !== 'always' || resting) { if (!dragFiles.length) { target?.destroy(); target = null } return } // made when a drag starts
   if (!target) createTarget()
-  if (settings.dropTarget === 'always') { placeTarget(); target!.showInactive() } else target!.hide()
+  placeTarget(); target!.showInactive()
 }
 
 let editorInit: { tool: string; files: FileInfo[]; preset?: any; held?: boolean } | null = null
@@ -425,7 +458,7 @@ async function openFiles(paths: string[], o: { at?: 'cursor' | 'center'; focus?:
     }
   }))
   if (id !== openSeq) return // something newer was opened meanwhile
-  wheel!.webContents.send('files', { loading: [], files: files.filter(Boolean), errors, drag: !!o.drag })
+  wheel?.webContents.send('files', { loading: [], files: files.filter(Boolean), errors, drag: !!o.drag })
 }
 
 async function pickFiles(parent?: BrowserWindow) {
@@ -627,7 +660,7 @@ app.whenReady().then(async () => {
   loadSettings(); if (process.windowsStore) void storeStartup('get')
   session.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(false))
   serve(); wire(); createTray(); createWheel(); startHelper(); syncTarget(); bindShortcut()
-  startUpdates({ changed: onUpdate, auto: () => settings.updates, busy: () => !!(job || editor) })
+  startUpdates({ changed: onUpdate, auto: () => settings.updates && !resting, busy: () => !!(job || editor) })
   const updated = process.argv.includes('--updated') // the updater opened NOVI again
   if (updated) say(t(`I’m NOVI ${app.getVersion()} now!`), t('All fresh, and your settings are right where you left them.'))
   const files = argFiles(process.argv)

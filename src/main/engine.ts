@@ -1,4 +1,5 @@
 import { app, utilityProcess, type UtilityProcess } from 'electron'
+import os from 'node:os'
 import path from 'node:path'
 
 interface Pending { resolve: (v: any) => void; reject: (e: Error) => void; progress?: (f: number) => void }
@@ -11,6 +12,8 @@ const pending = new Map<number, Pending>()
 
 function start() {
   const p = utilityProcess.fork(path.join(__dirname, 'engine.js'), [], { serviceName: 'NOVI processing', stdio: app.isPackaged ? 'ignore' : 'inherit' })
+  // Games and everything else in front go first. The programs it starts, such as FFmpeg, take over this priority.
+  p.on('spawn', () => { try { os.setPriority(p.pid!, os.constants.priority.PRIORITY_BELOW_NORMAL) } catch { /* works at the usual priority */ } })
   p.on('message', (m: any) => {
     const c = pending.get(m.id)
     if (!c) return
@@ -33,6 +36,8 @@ function rest() {
   clearTimeout(idle)
   if (!pending.size) idle = setTimeout(() => { if (!pending.size) stop() }, 90_000)
 }
+/** Lets go at once if it has nothing to do. */
+export const release = () => { if (!pending.size) stop() }
 export function stop() { clearTimeout(idle); proc?.kill(); proc = null }
 
 export function call<T = any>(name: string, args: any, progress?: (f: number) => void): { id: number; result: Promise<T> } {

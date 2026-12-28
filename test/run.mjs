@@ -8,7 +8,9 @@ import sharp from 'sharp'
 const work = path.join(os.tmpdir(), 'novi-tests')
 // On GitHub a failure also becomes a note on the build's page, which can be read without signing in.
 const tell = (args, code, out) => {
-  if (!process.env.GITHUB_ACTIONS || !code) return
+  if (!process.env.GITHUB_ACTIONS) return
+  for (const l of out.split(/\r?\n/).filter((l) => /^ok .*(mean difference|% of one core|seen after)/.test(l))) console.log(`::notice title=${path.basename(args[0], path.extname(args[0]))} ${args[1]}::${l.slice(0, 300).replaceAll('%', '%25')}`)
+  if (!code) return
   const lines = out.split(/\r?\n/).filter((l) => l.startsWith('FAIL')), note = lines.length ? lines.slice(0, 8) : [`ended with ${code}: ` + out.trim().split(/\r?\n/).slice(-6).join(' | ')]
   for (const l of note) console.log(`::error title=${path.basename(args[0], path.extname(args[0]))} ${args[1]}::${l.slice(0, 900).replaceAll('%', '%25')}`)
 }
@@ -24,6 +26,6 @@ if (process.argv[2] === 'app') {
     ff('-f', 'lavfi', '-i', 'gradients=s=1920x1080:d=8:r=30:c0=#274060:c1=#d98f5c:speed=0.02,format=yuv420p', '-f', 'lavfi', '-i', 'sine=f=330:d=8', '-c:v', 'libx264', '-crf', '14', '-c:a', 'aac', '-shortest', path.join(s, 'clip.mp4'))
     await sharp({ create: { width: 640, height: 480, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: Buffer.from('<svg width="640" height="480"><circle cx="320" cy="240" r="150" fill="#ff3366"/></svg>') }]).png().toFile(path.join(s, 'alpha.png'))
   }
-  codes = await pool([['image'], ['video', 'TRIM|GIF|EXTRACT|EDIT|ANNOTATE|CROP|RESIZE'], ['video', 'COMPRESS|one-click|cannot'], ['wheel'], ['hold', 'around|scrolling|middle|WEBP|leaves by|CROP|Windows drags|past the wheel|Escape'], ['hold', 'edge|every monitor|five pages|several|damaged|shrink'], ['hold', 'REMOVE BG'], ['hold', 'logo|covered|unknown folder|switches|settings show'], ['update'], ['arabic', 'wheel'], ['arabic', 'image'], ['arabic', 'video']].filter(([n]) => !process.argv[3] || n === process.argv[3]).map(([n, only], i) => () => n === 'update' ? go(['test/update.mjs', path.join(work, 'update')]) : n === 'arabic' ? go(['test/arabic.mjs', s, path.join(work, 'arabic-' + only), only]) : go(['test/e2e.mjs', n, s, path.join(work, 'run' + i)], only ? { ONLY: only } : {})))
+  codes = await pool([['image'], ['video', 'TRIM|GIF|EXTRACT|EDIT|ANNOTATE|CROP|RESIZE'], ['video', 'COMPRESS|one-click|cannot'], ['wheel'], ['hold', 'around|scrolling|middle|WEBP|leaves by|CROP|Windows drags|past the wheel|Escape'], ['hold', 'edge|every monitor|five pages|several|damaged|shrink'], ['hold', 'REMOVE BG'], ['hold', 'logo|covered|unknown folder|switches|settings show'], ['update'], ['rest'], ['arabic', 'wheel'], ['arabic', 'image'], ['arabic', 'video']].filter(([n]) => !process.argv[3] || n === process.argv[3]).map(([n, only], i) => () => n === 'rest' ? go(['test/rest.mjs', s, path.join(work, 'rest')]) : n === 'update' ? go(['test/update.mjs', path.join(work, 'update')]) : n === 'arabic' ? go(['test/arabic.mjs', s, path.join(work, 'arabic-' + only), only]) : go(['test/e2e.mjs', n, s, path.join(work, 'run' + i)], only ? { ONLY: only } : {})))
 } else codes = await Promise.all(['image', 'video', 'errors'].map((n) => go(['dist/test-engine.js', n, path.join(work, 'engine')])))
 process.exit(codes.some(Boolean) ? 1 : 0)
