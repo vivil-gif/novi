@@ -27,14 +27,15 @@ header { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; pad
 <form id="say"><textarea id="text" rows="2" maxlength="4000" dir="auto" aria-label="Your answer" placeholder="Write an answer"></textarea><button class="go">Send</button><p class="soft" id="note" role="status"></p></form></section></div>
 <script nonce="%NONCE%">
 const $ = (s) => document.querySelector(s), make = (t, o) => Object.assign(document.createElement(t), o)
-let ws, open = null, chats = [], tries = 0, timer, lost = false
+let ws, open = null, chats = [], tries = 0, timer, soon
 const ask = async (p, body) => { const r = await fetch('/inbox/' + p, body ? { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {}); const j = await r.json().catch(() => ({})); if (r.status === 401 && p !== 'login') door(); if (!r.ok) throw Object.assign(new Error(j.error ?? r.status), { status: r.status }); return j }
-const door = () => { $('#door').hidden = false; $('#desk').hidden = true; clearTimeout(timer); ws?.close(); ws = null; $('#key').focus() }
+const door = () => { $('#door').hidden = false; $('#desk').hidden = true; clearTimeout(timer); clearTimeout(soon); ws?.close(); ws = null; $('#key').focus() }
+const trouble = (e) => { if (e.status !== 401) $('#state').textContent = 'That didn’t work. Try again.' } // 401 shows the sign-in page already
 const when = (t) => new Date(t).toLocaleString([], new Date(t).toDateString() === new Date().toDateString() ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short' })
 const state = () => { $('#state').textContent = ws?.readyState !== 1 ? 'Connecting…' : document.hidden ? '' : 'Visitors see that you’re here' }
 function drawList() {
   const n = chats.reduce((a, c) => a + c.unread, 0); document.title = (n ? `(${n}) ` : '') + 'NOVI inbox'
-  $('#list').replaceChildren(...(chats.length ? chats.map((c) => { const b = make('button', { className: c.id === open ? 'on' : '' }); b.append(make('b', { textContent: c.name || c.email, dir: 'auto' }), make('small', { textContent: when(c.last) }), make('span', { textContent: (c.who === 'owner' ? 'You: ' : '') + c.text, dir: 'auto' })); if (c.unread) b.append(make('i', { textContent: c.unread, ariaLabel: c.unread + ' new' })); b.onclick = () => show(c.id); return b }) : [make('p', { className: 'soft', textContent: 'No messages yet. New ones appear here and in your email.' })]))
+  $('#list').replaceChildren(...(chats.length ? chats.map((c) => { const b = make('button', { className: c.id === open ? 'on' : '' }); b.append(make('b', { textContent: c.name || c.email, dir: 'auto' }), make('small', { textContent: when(c.last) }), make('span', { textContent: (c.who === 'owner' ? 'You: ' : '') + c.text, dir: 'auto' })); if (c.unread) b.append(make('i', { textContent: c.unread, ariaLabel: c.unread + ' new' })); b.onclick = () => show(c.id).catch(trouble); return b }) : [make('p', { className: 'soft', textContent: 'No messages yet. New ones appear here and in your email.' })]))
 }
 async function load() { const d = await ask('data'); chats = d.chats; $('#door').hidden = true; $('#desk').hidden = false; if (!open) $('#none').textContent = d.mail ? 'Pick a conversation.' : 'Emails are not set up yet: RESEND_KEY is missing in Cloudflare.'; drawList() }
 let asked = 0
@@ -44,7 +45,7 @@ async function show(id, quiet) {
   $('#none').hidden = true; $('#chat').hidden = false; $('#desk').classList.add('open'); $('#name').textContent = c.name || c.email; $('#mail').textContent = c.email + (c.online ? ' · has the chat open' : '') + (c.lang === 'ar' ? ' · Arabic page' : '')
   const last = c.msgs.at(-1), seen = c.msgs.filter((m) => m.who === 'owner').at(-1)
   $('#msgs').replaceChildren(...c.msgs.flatMap((m) => [make('div', { className: m.who, textContent: m.text, dir: 'auto' }), make('small', { textContent: when(m.at) + (m === seen ? (m.n <= c.mailed ? ' · emailed' : c.error ? '' : ' · email goes out in a moment') : '') })]))
-  $('#note').replaceChildren(); if (c.error) { const b = make('button', { type: 'button', className: 'go', textContent: 'Try now' }); b.onclick = () => ask('retry', { chat: id }).then(() => { $('#note').textContent = 'Trying again…' }); $('#note').append(make('span', { className: 'bad', textContent: `Your answer is saved, but the email has not gone out: ${c.error}. NOVI keeps trying. ` }), b) }
+  $('#note').replaceChildren(); if (c.error) { const b = make('button', { type: 'button', className: 'go', textContent: 'Try now' }); b.onclick = () => ask('retry', { chat: id }).then(() => { $('#note').textContent = 'Trying again…' }).catch(trouble); $('#note').append(make('span', { className: 'bad', textContent: `Your answer is saved, but the email has not gone out: ${c.error}. NOVI keeps trying. ` }), b) }
   $('#msgs').scrollTop = 1e9; if (!document.hidden && last) await ask('read', { chat: id, n: last.n }); drawList(); if (!quiet && innerWidth > 760) $('#text').focus()
 }
 const shut = () => { open = null; $('#chat').hidden = true; $('#none').hidden = false; $('#desk').classList.remove('open'); drawList() }
@@ -56,7 +57,7 @@ function live() {
   ws.onclose = () => { clearInterval(beat); if (w !== ws) return; state(); timer = setTimeout(() => ask('data').then(live, () => $('#desk').hidden || live()), Math.min(30000, 1000 * 2 ** tries++)) }
 }
 const here = () => { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'here', here: !document.hidden })); state() }
-let soon; const refresh = () => { clearTimeout(soon); soon = setTimeout(() => load().then(() => open && show(open, true)).catch(() => {}), 80) }
+const refresh = () => { clearTimeout(soon); soon = setTimeout(() => load().then(() => open && show(open, true)).catch(() => {}), 80) }
 document.addEventListener('visibilitychange', () => { here(); if (!document.hidden && !$('#desk').hidden) refresh() })
 $('#door').onsubmit = async (e) => { e.preventDefault(); const p = $('#door .bad'); p.textContent = ''; try { await ask('login', { key: $('#key').value }); $('#key').value = ''; await load(); live() } catch (x) { p.textContent = x.status === 401 ? 'That password isn’t right.' : x.status === 429 ? 'Too many tries. Wait 15 minutes.' : x.status === 503 ? 'Set OWNER_KEY in Cloudflare first (12 characters or more).' : 'The inbox can’t be reached. Try again.' } }
 let sending = false, pending = null
@@ -68,7 +69,7 @@ $('#say').onsubmit = async (e) => {
 }
 $('#text').oninput = (e) => { sessionStorage['draft:' + open] = e.target.value }
 $('#text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && innerWidth > 760) { e.preventDefault(); $('#say').requestSubmit() } }
-$('#back').onclick = shut; $('#out').onclick = () => ask('logout', {}).finally(door)
-$('#del').onclick = async () => { if (confirm('Delete this conversation for good? The visitor will not see it any more either.')) { await ask('delete', { chat: open }); shut(); await load() } }
+$('#back').onclick = shut; $('#out').onclick = () => ask('logout', {}).then(door, trouble)
+$('#del').onclick = async () => { if (confirm('Delete this conversation for good? The visitor will not see it any more either.')) try { await ask('delete', { chat: open }); shut(); await load() } catch (e) { trouble(e) } }
 load().then(live, () => door())
 </script></body></html>
