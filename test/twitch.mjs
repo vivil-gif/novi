@@ -13,7 +13,7 @@ const face = (dy, s = 1, look = 0) => Buffer.from(`<svg width="240" height="240"
 await sharp(face(0)).png().toFile(A)
 const roll = async (to, n, delay) => { const f = await Promise.all(Array.from({ length: n }, (_, i) => sharp(face(Math.sin(i / 2) * 14, 0.86, Math.cos(i / 2) * 12)).ensureAlpha().raw().toBuffer())); await sharp(Buffer.concat(f), { raw: { width: 240, height: 240 * n, channels: 4, pageHeight: 240 } }).gif({ delay: Array(n).fill(delay), loop: 0 }).toFile(to) }
 await roll(G, 12, 70); await roll(L, 90, 40)
-const app = await electron.launch({ args: [...(process.env.NOVI_EXE ? [] : ['.']), `--user-data-dir=${dir}/profile`, '--hidden'], executablePath: process.env.NOVI_EXE ?? 'node_modules/electron/dist/electron.exe', env: { ...process.env, NOVI_HELPER: path.resolve('test/fake-helper.mjs') } })
+const app = await electron.launch({ args: [...(process.env.NOVI_EXE ? [] : ['.']), `--user-data-dir=${dir}/profile`, '--hidden'], executablePath: process.env.NOVI_EXE ?? 'node_modules/electron/dist/electron.exe', env: { ...process.env, NOVI_HELPER: path.resolve('test/fake-helper.mjs'), NOVI_FEED: path.join(dir, 'helper') } })
 app.context().setDefaultTimeout(12000)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), errs = []; let bad = 0, good = 0
 const find = async (n) => { for (let i = 0; i < 120; i++) { const p = app.windows().find((w) => !w.isClosed() && w.url().includes(n)); if (p) return p; await sleep(80) } throw new Error('no ' + n) }

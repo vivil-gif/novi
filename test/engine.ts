@@ -323,7 +323,7 @@ async function twitch() {
     const want = ['Badges/Hi/Hi-18.png', 'Badges/Hi/Hi-36.png', 'Badges/Hi/Hi-72.png', 'Badges/hi (2)/hi (2)-18.png', 'Badges/hi (2)/hi (2)-36.png', 'Badges/hi (2)/hi (2)-72.png', 'Emotes/مرحبا/مرحبا-112.gif', 'Emotes/مرحبا/مرحبا-28.gif', 'Emotes/مرحبا/مرحبا-56.gif']
     const tree = async (d: string) => (await fs.readdir(d, { recursive: true, withFileTypes: true })).filter((x) => x.isFile()).map((x) => path.relative(d, path.join(x.parentPath, x.name)).replaceAll('\\', '/')).sort()
     const z = path.join(O, 'all.zip'), out = path.join(dir, 'unzipped'); eq(await saveTwitch(items, { zip: z }, ctx()), z); await saveTwitch(items, { zip: z }, ctx()) // named in Save As, so it is replaced
-    await sh('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${z}' -DestinationPath '${out}'`]); eq(await tree(path.join(out, 'NOVI Twitch')), want.sort())
+    await sh('powershell', ['-NoProfile', '-Command', `$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory('${z}', '${out}')`]); eq(await tree(path.join(out, 'NOVI Twitch')), want.sort())
     for (const l of layout(items)) ok((await fs.readFile(path.join(out, 'NOVI Twitch', l.to))).equals(await fs.readFile(l.from)), l.to + ' changed')
     const a = await saveTwitch(items, { dir: O }, ctx()), c = await saveTwitch(items, { dir: O }, ctx()); eq([path.basename(a), path.basename(c)], ['NOVI Twitch', 'NOVI Twitch (2)']); eq(await tree(c), want)
   })
