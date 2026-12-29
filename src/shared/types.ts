@@ -101,7 +101,7 @@ export const DEFAULT_SETTINGS: Settings = {
   launchAtLogin: false,
   destDir: '',
   quality: 85,
-  wheelScale: 1,
+  wheelScale: 0.4,
   targetPos: null,
   hold: true,
   holdAlt: false,

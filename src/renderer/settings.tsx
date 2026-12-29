@@ -57,7 +57,7 @@ function Update({ u, version }: { u: UpdateState; version: string }) {
     : u.status === 'failed' ? ['Hmm, I couldn’t check.', 'Is the internet on? Try again in a little while.', 'Try again', go('check')]
     : [`You have NOVI ${version}`, undefined, 'Check for updates', go('check')]
   return <div className="fresh"><div className="row"><span role="status">{t(line)}{note && <small>{t(note)}</small>}</span>{button && <button className="btn" disabled={!act} onClick={act}>{t(button)}</button>}</div>
-    {u.status === 'downloading' && <div className="bar" role="progressbar" aria-label={t(line)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={u.percent}><i style={{ width: `${u.percent}%` }} /></div>}</div>
+    {u.status === 'downloading' && <div className="bar" role="progressbar" aria-label={t(line)} aria-valuemin={0} aria-valuemax={100} aria-valuenow={u.percent}><i style={{ transform: `scaleX(${(u.percent ?? 0) / 100})` }} /></div>}</div>
 }
 
 function App() {
@@ -111,7 +111,7 @@ function App() {
         <Slider label="How pretty? (quality for one-move conversions)" min={30} max={100} value={s.quality} onChange={(v) => save({ quality: v })} /><p>{t('Your originals stay safe and sound. I never touch them!')}</p></>)}
       {up && at('update', <><Update u={up} version={s.version} />
         <Check on={s.updates} onChange={(v) => save({ updates: v })} note="When I start and about twice a day, I ask GitHub for the newest version number. I say nothing about you or your files.">Look for updates by myself</Check></>)}
-      {at('app', <><div className="pair"><Slider label="How big is the wheel?" min={70} max={130} step={5} value={Math.round(s.wheelScale * 100)} show={`${Math.round(s.wheelScale * 100)}%`} onChange={(v) => save({ wheelScale: v / 100 })} />
+      {at('app', <><div className="pair"><Slider label="How big is the wheel?" min={30} max={130} step={5} value={Math.round(s.wheelScale * 100)} show={`${Math.round(s.wheelScale * 100)}%`} onChange={(v) => save({ wheelScale: v / 100 })} />
         <div className="mini" aria-hidden="true"><svg viewBox="-50 -50 100 100" style={{ transform: `scale(${s.wheelScale / 1.3})` }}><circle r="48" />{Array.from({ length: 9 }, (_, i) => { const p = (r: number, a: number) => `${r * Math.sin(a)} ${-r * Math.cos(a)}`, a = (i - 0.44) * 0.698, b = (i + 0.44) * 0.698; return <path key={i} d={`M${p(20, a)}L${p(44, a)}A44 44 0 0 1 ${p(44, b)}L${p(20, b)}A20 20 0 0 0 ${p(20, a)}Z`} /> })}</svg></div></div>
         <Check on={s.background} onChange={(v) => save({ background: v })} note={s.background ? 'Press and hold and my little star work while I’m there. Wanna say bye? Quit from my tray icon.' : 'When you close the wheel, I go to sleep. Press and hold and my little star nap too.'}>Let me live in the tray, by the clock</Check>
         {s.packaged && <Check on={s.launchAtLogin} onChange={(v) => save({ launchAtLogin: v })} note={s.startupBlocked ? 'Windows said no to this one! Turn NOVI on in Windows Settings, under Apps, Startup.' : undefined}>Wake me up with Windows</Check>}

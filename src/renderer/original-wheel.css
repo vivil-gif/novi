@@ -1,10 +1,8 @@
 /* The first look of the wheel, kept as it was. */
 [data-theme=original] {
   --blue: #2a78f0; --blue-glow: #4a9bff;
-  .stage { position: relative; width: 640px; height: 712px; }
-  .disc { position: absolute; left: 20px; top: 20px; width: 600px; height: 600px; overflow: visible; filter: drop-shadow(0 0 5px rgba(58, 104, 255, .4)) drop-shadow(0 6px 12px rgba(4, 12, 40, .5)); }
-  .opening .ringplate { animation: plate .34s var(--ease) both; }
-  .seg { outline: none; animation: seg .36s var(--ease) both; animation-delay: calc(var(--i) * 13ms); }
+  .disc { position: absolute; left: 20px; top: 20px; width: 600px; height: 600px; overflow: visible; }
+  .shade { box-shadow: 0 0 9px rgba(58, 104, 255, .45), 0 6px 15px rgba(4, 12, 40, .5); }
   .seg .edge { fill: none; stroke: #9db4e6; stroke-opacity: .032; pointer-events: none; }
   .seg .face { fill: url(#face); stroke: #a3b8ea; stroke-width: 1.5; transition: fill .14s; }
   .seg .tint { fill: #3f6ad8; opacity: 0; transition: opacity .16s; }
@@ -27,7 +25,6 @@
   .tick { fill: #34466f; transition: fill .25s; }
   .tick.lit { fill: var(--blue-glow); }
   .hub { position: absolute; left: 222px; top: 222px; width: 196px; height: 196px; border-radius: 50%; display: grid; justify-items: center; align-content: center; gap: 0; }
-  .opening .hub { animation: hub .3s var(--ease) .04s both; }
   button.hub:hover .thumb { filter: brightness(.55); }
   .thumbs { position: relative; height: 92px; width: 144px; display: grid; place-items: center; margin-top: -10px; }
   .thumb { max-width: 138px; max-height: 92px; border-radius: 8px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .28), 0 8px 18px rgba(0, 0, 0, .55); display: block; background: #26282c; transition: filter .15s; grid-area: 1 / 1; }
@@ -58,11 +55,6 @@
   .side { position: absolute; top: 24px; display: grid; gap: 8px; }
   .side.r { right: 22px; } .side.l { left: 22px; }
   .side button { width: 34px; height: 34px; padding: 0; border-radius: 50%; display: grid; place-items: center; }
-  .stage { transition: opacity .09s; }
-  .stage.gone { opacity: 0; }
-  .held .ringplate { animation-duration: .2s !important; }
-  .held .seg { animation-duration: .2s; animation-delay: calc(var(--i) * 5ms); }
-  .held .hub { animation-duration: .16s; animation-delay: 0s; }
   .held .seg text { font-size: 14.5px; }
   .held .seg.word text { font-size: 20px; }
   .held .seg.big text { font-size: 21px; }

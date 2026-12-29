@@ -1,7 +1,7 @@
 import './wheel.css'
 import './original-wheel.css'
 import './shapes.css'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, Check, Settings2, TriangleAlert, X } from 'lucide-react'
 import type { Api } from '../main/preload'
@@ -33,7 +33,9 @@ function App() {
   const [toast, setToast] = useState('')
   const [quality, setQuality] = useState(85), [look, setLook] = useState<{ theme?: string; shapes?: boolean }>({}), [glow, setGlow] = useState({ x: 0, y: 0 })
   const [opened, setOpened] = useState(0)
-  const [holding, setHolding] = useState(false), [gone, setGone] = useState(false)
+  const [holding, setHolding] = useState(false), [gone, setGone] = useState(false), [leaving, setLeaving] = useState(false)
+  const stage = useRef<HTMLDivElement>(null), place = useRef<HTMLDivElement>(null), at = useRef({ x: 320, y: 320, k: 1 }) // where the middle of the wheel is in the window, and how much it is enlarged
+  const [size, setSize] = useState(1), small = size < 0.6 // so small that words in the petals could not be read
   const grip = useRef<{ from: { x: number; y: number } | null; at: { x: number; y: number }; moved: boolean; wait?: number } | null>(null) // set only while a file is held
   const tidy = useRef<number | undefined>(undefined)
   const quick = useRef(false) // a job started by a hold tidies itself away
@@ -55,7 +57,8 @@ function App() {
     novi.getSettings().then(learn)
     const off = [
       novi.on('settings', learn),
-      novi.on('shown', () => { clearTimeout(tidy.current); setOpened((n) => n + 1); setOn(null); setHolding(false); setGone(false); grip.current = null; quick.current = false }),
+      novi.on('shown', (enter: boolean) => { clearTimeout(tidy.current); if (enter) setOpened((n) => n + 1); setLeaving(false); setOn(null); setHolding(false); setGone(false); grip.current = null; quick.current = false }),
+      novi.on('leave', () => setLeaving(true)),
       novi.on('ask', (m: string) => { reset(); setToast(m) }),
       novi.on('files', (m: any) => {
         dragMode.current = m.drag
@@ -79,6 +82,27 @@ function App() {
     return () => off.forEach((f) => f())
   }, [go, reset])
 
+  // One movement of the whole picture, which the graphics card does alone. The petals are not drawn again for every step of it.
+  useLayoutEffect(() => {
+    if (opened && !matchMedia('(prefers-reduced-motion: reduce)').matches) stage.current!.animate([{ opacity: 0, transform: 'scale(.88)' }, { opacity: 1, transform: 'none' }], { duration: grip.current ? 150 : 240, easing: 'cubic-bezier(.2, .8, .2, 1)' })
+  }, [opened])
+
+  // A new size. In front of the person the window gets its room first, then the picture glides to the size in it.
+  useEffect(() => {
+    let next: { x: number; y: number; k: number } | null = null, late = 0, waiting = false
+    const put = (p: { x: number; y: number; k: number }, glide: boolean) => { const e = place.current!; at.current = p; e.classList.toggle('glide', glide); e.style.transform = p.k === 1 && p.x === 320 && p.y === 320 ? '' : `translate(${p.x - 320 * p.k}px, ${p.y - 320 * p.k}px) scale(${p.k})` }
+    let from = { x: 320, y: 320, k: 1 }
+    const begin = () => { if (!waiting) return; waiting = false; clearTimeout(late); put(from, false); void place.current!.offsetWidth; if (next) put(next, true) }
+    const off = novi.on('scale', (m: { f: number; k?: number; x?: number; y?: number; from?: { x: number; y: number } }) => {
+      setSize(m.f)
+      if (m.k === undefined) { waiting = false; clearTimeout(late); return put({ x: 320, y: 320, k: 1 }, false) }
+      next = { x: m.x!, y: m.y!, k: m.k }
+      if (m.from) { from = { ...m.from, k: 1 }; waiting = true; clearTimeout(late); late = window.setTimeout(begin, 80) } else if (!waiting) put(next, true)
+    })
+    addEventListener('resize', begin)
+    return () => { off(); removeEventListener('resize', begin); clearTimeout(late) }
+  }, [])
+
   const act = useCallback(async (a: Act, list = files, held = false) => {
     setToast('')
     try {
@@ -90,7 +114,7 @@ function App() {
         case 'pick': await novi.pickFiles(); break
         case 'selection': await novi.useSelection(); break
         case 'settings': await novi.openSettings(); await novi.hideWheel(); break
-        case 'hide': await novi.hideWheel(); tidy.current = window.setTimeout(reset, 150); break
+        case 'hide': await novi.hideWheel(); tidy.current = window.setTimeout(reset, 260); break
         case 'open': await novi.openPath(results[0].path); break
         case 'reveal': await novi.reveal(results[0].path); break
         case 'undo': await novi.undo(results.map((r) => r.path)); setJob(null); go(rootMenu(list)); setToast(results.length > 1 ? 'Undone. The new files are in the Recycle Bin.' : 'Undone. The new file is in the Recycle Bin.'); break
@@ -112,7 +136,7 @@ function App() {
     let last = false
     const move = (e: MouseEvent) => {
       const el = document.elementFromPoint(e.clientX, e.clientY)
-      const out = !el || el === document.documentElement || el === document.body || el.id === 'root' || el.classList.contains('stage') || el.classList.contains('foot') || (el as SVGElement).classList.contains('disc')
+      const out = !el || el === document.documentElement || el === document.body || el.id === 'root' || el.classList.contains('stage') || el.classList.contains('place') || el.classList.contains('foot') || (el as SVGElement).classList.contains('disc')
       if (out !== last) { last = out; novi.send('ignore-mouse', out) }
     }
     const shown = novi.on('shown', () => { last = false })
@@ -125,7 +149,7 @@ function App() {
       const n = items.length
       if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); return back() }
       if (running) return
-      const focus = (i: number) => { const j = (i + n) % n; setOn(j); setGlow({ x: wedges[j].cx, y: wedges[j].cy }); segs.current[j]?.focus() }
+      const focus = (i: number) => { const j = (i + n) % n; setOn(j); if (glass) setGlow({ x: wedges[j].cx, y: wedges[j].cy }); segs.current[j]?.focus() }
       if (['ArrowRight', 'ArrowDown'].includes(e.key)) { e.preventDefault(); return focus((on ?? -1) + 1) }
       if (['ArrowLeft', 'ArrowUp'].includes(e.key)) { e.preventDefault(); return focus((on ?? 1) - 1) }
       if ((e.key === 'Enter' || e.key === ' ') && on !== null && !(document.activeElement instanceof HTMLButtonElement)) { e.preventDefault(); if (!items[on].off) act(items[on].act); return }
@@ -139,7 +163,7 @@ function App() {
 
   // ---- dropping files on the wheel, or straight onto a segment
 
-  const local = (e: { clientX: number; clientY: number }) => ({ x: e.clientX - 320, y: e.clientY - 320 })
+  const local = (e: { clientX: number; clientY: number }) => ({ x: (e.clientX - at.current.x) / at.current.k, y: (e.clientY - at.current.y) / at.current.k })
   const hit = (e: { clientX: number; clientY: number }) => {
     const { x, y } = local(e), r = Math.hypot(x, y)
     if (r < HOLE + 4 || r > R || running) return null
@@ -179,10 +203,10 @@ function App() {
         const g = grip.current
         if (!g) return
         g.at = p; g.from ??= p
-        if (!g.moved && Math.hypot(p.x - g.from.x, p.y - g.from.y) > 14) g.moved = true // near a screen edge the wheel can open with a segment already under the pointer
+        if (!g.moved && Math.hypot(p.x - g.from.x, p.y - g.from.y) > Math.max(14, 8 / size)) g.moved = true // near a screen edge the wheel can open with a segment already under the pointer
         const start = Math.hypot(g.from.x - 320, g.from.y - 320) // in a corner of the screen the wheel moves aside, and the pointer can begin outside it
         if (Math.hypot(p.x - 320, p.y - 320) > Math.max(R * 1.16, start + 50)) { grip.current = null; clearTimeout(spring.current); drop(); novi.send('hold-out'); return }
-        setGlow({ x: p.x - 320, y: p.y - 320 })
+        if (glass) setGlow({ x: p.x - 320, y: p.y - 320 })
         aim(g.moved ? hit({ clientX: p.x, clientY: p.y }) : null)
       }),
       novi.on('hold-scroll', (d: number) => { if (grip.current) { clearTimeout(spring.current); step(d) } }),
@@ -229,7 +253,7 @@ function App() {
       const i = hit(e)
       if (grip.current || gone) { e.dataTransfer!.dropEffect = !gone && i !== null && !items[i].off ? 'copy' : 'none'; return }
       e.dataTransfer!.dropEffect = running ? 'none' : 'copy'
-      setGlow(local(e))
+      if (glass) setGlow(local(e))
       if (i === on) return
       setOn(i); clearTimeout(spring.current)
       const a = i !== null && items[i]?.act
@@ -264,12 +288,14 @@ function App() {
   const cur = on !== null ? items[on] : null
   const showRing = !running && !loading.length
   const pct = Math.round((job?.progress ?? 0) * 100)
-  const tag = (l: Item) => (!l.icon || (simple && /Convert$/.test(id)) ? 'word' : /Convert$/.test(id) ? 'big' : items.length > 10 ? 'tight' : '')
+  const tag = (l: Item) => (!l.icon || ((simple || small) && /Convert$/.test(id)) ? 'word' : /Convert$/.test(id) ? 'big' : items.length > 10 ? 'tight' : '')
 
+  const gear = <button aria-label={t('Settings')} title={t('Settings')} onClick={() => novi.openSettings()}><Settings2 size={16} strokeWidth={2.2} /></button>
   const glass = look.theme === 'original', simple = !look.theme || look.theme === 'simple'
   return (
-    <div className={`stage opening ${holding ? 'held' : ''} ${gone ? 'gone' : ''}`} key={opened}>
-      <svg className="disc" viewBox="-300 -300 600 600" role={showRing ? 'menu' : undefined} aria-label={showRing ? t('Actions') : undefined}>
+    <div className="place" ref={place}><div className={`stage ${holding ? 'held' : ''} ${gone ? 'gone' : ''} ${leaving ? 'leaving' : ''} ${small ? 'small' : ''}`} ref={stage} style={{ '--u': `${1 / size}px` } as any}>
+      <div className="shade" />
+      <svg className="disc" viewBox="-300 -300 600 600">
         {glass && <defs>
           <linearGradient id="face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#4f5f80" /><stop offset=".45" stopColor="#2f3b54" /><stop offset=".65" stopColor="#313e5a" /><stop offset="1" stopColor="#4b629a" /></linearGradient>
           <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#e2eaff" /><stop offset="1" stopColor="#9db1de" /></linearGradient>
@@ -296,9 +322,11 @@ function App() {
           </g>
           </> : <><path className="disk" fillRule="evenodd" d={`M0-${R}A${R} ${R} 0 1 1 0 ${R}A${R} ${R} 0 1 1 0-${R}ZM0-${HOLE}A${HOLE} ${HOLE} 0 1 1 0 ${HOLE}A${HOLE} ${HOLE} 0 1 1 0-${HOLE}Z`} /><circle className="well" r={HOLE} /></>}
         </g>
-        {showRing && <g key={id}>
+        {!showRing && ring(48, 176, 246, 6, 4, 4).map((w, i) => <path key={i} className={`tick ${running && i < (job!.progress ?? 0) * 48 ? 'lit' : ''}`} d={w.path} pointerEvents="none" />)}
+      </svg>
+      {showRing && <svg className="disc petals" key={id} viewBox="-300 -300 600 600" role="menu" aria-label={t('Actions')}>
           {items.map((it, i) => {
-            const w = wedges[i], I = tag(it) === 'word' ? undefined : it.icon, z = /Convert$/.test(id) ? 46 : items.length > 10 ? 29 : 36, s = Math.sin(w.mid), c = -Math.cos(w.mid)
+            const w = wedges[i], I = tag(it) === 'word' ? undefined : it.icon, z = small ? Math.min(66, 600 / items.length) : /Convert$/.test(id) ? 46 : items.length > 10 ? 29 : 36, label = t(it.label), s = Math.sin(w.mid), c = -Math.cos(w.mid)
             return (
               <g key={it.label} ref={(el) => { segs.current[i] = el }} className={`seg ${tag(it)} ${on === i ? 'on' : ''} ${on === i && down ? 'down' : ''} ${it.off ? 'off' : ''}`}
                 style={{ '--i': i, '--px': `${s * 3}px`, '--py': `${c * 3}px` } as any} role="menuitem" tabIndex={i === (on ?? 0) ? 0 : -1} aria-disabled={it.off} aria-label={`${t(it.label)}. ${t(it.hint)}`}
@@ -308,14 +336,12 @@ function App() {
                 {glass && <><clipPath id={`w${i}`}><path d={w.path} /></clipPath><g className="edge" clipPath={`url(#w${i})`}>{EDGE.map((n) => <path key={n} d={w.path} strokeWidth={n} />)}</g><path className="tint" d={w.path} /><path className="glow" d={w.path} fill={on === i ? 'url(#glow)' : 'none'} /></>}
                 <path className="focus" d={w.path} />
                 <g className="body" pointerEvents="none">
-                  {I && <I x={w.cx - z / 2} y={w.cy - 9 - z / 2} width={z} height={z} strokeWidth={z > 40 ? 1.7 : 2} />}
-                  <text x={w.cx} y={w.cy + (!I ? 6 : z > 40 ? 35 : z > 30 ? 28 : 24)}>{t(it.label)}</text>
+                  {I && <g className="pic" style={{ transform: `translate(${w.cx}px, ${w.cy - (small ? 0 : 9)}px) scale(${z / 36})` }}><I x={-18} y={-18} width={36} height={36} strokeWidth={z > 40 && !small ? 1.7 : 2} /></g>}
+                  <text x={w.cx} y={w.cy + (!I ? (small ? 12 : 6) : z > 40 ? 35 : z > 30 ? 28 : 24)} style={small && !I ? { fontSize: Math.min(40, 1560 / items.length / Math.max(3, label.length)) } : undefined}>{label}</text>
                 </g>
               </g>)
           })}
-        </g>}
-        {!showRing && ring(48, 176, 246, 6, 4, 4).map((w, i) => <path key={i} className={`tick ${running && i < (job!.progress ?? 0) * 48 ? 'lit' : ''}`} d={w.path} pointerEvents="none" />)}
-      </svg>
+      </svg>}
 
       {look.shapes && <div className="charms" aria-hidden="true"><img className="moon" src="world/moon.webp" alt="" draggable={false} /><img className="puff" src="world/cloud-a.webp" alt="" draggable={false} />{[1, 2, 3].map((k) => <i key={k} className={`star s${k}`} />)}</div>}
       {(() => {
@@ -332,18 +358,19 @@ function App() {
           </div>
           <Name text={shown.length > 1 ? t(`${shown.length} files`) : shown[0].name} />
           {holding && pages.length > 1 ? <div className="dots" aria-hidden="true">{pages.map((p, i) => <i key={p.id} className={i === page ? 'lit' : ''} />)}</div> : <div className="facts">{shown[0].width ? facts(shown) : '\u00a0'}</div>}
-          {holding && cur && <div className={`aim ${cur.off ? 'no' : ''}`}>{t(cur.label)}</div>}
         </> : results.length ? <>
           <div className="lead">{t('Saved')}</div><div className="sub">{results.length > 1 ? t(`${results.length} files`) : name(results[0].path)}</div>
         </> : <img className="logo" src="logo.png" alt="NOVI" draggable={false} />
+        const aim = cur && !running && !loading.length && (holding ? shown.length > 0 && !(small && tag(cur) === 'word') : small && tag(cur) !== 'word') && <div className={`aim ${cur.off ? 'no' : ''}`}>{t(cur.label)}</div>
         const sub = !!PARENT[id] && !job && !holding
-        return sub ? <button className="hub" aria-label={t('Back')} onClick={back} onPointerDown={grab}>{inner}<ArrowLeft className="backmark flip" size={34} strokeWidth={2.4} /></button> : <div className="hub" onPointerDown={grab}>{inner}</div>
+        return sub ? <button className="hub" aria-label={t('Back')} onClick={back} onPointerDown={grab}>{inner}{aim}<ArrowLeft className="backmark flip" size={34} strokeWidth={2.4} /></button> : <div className="hub" onPointerDown={grab}>{inner}{aim}</div>
       })()}
 
       {!holding && <div className="side r">
         <button aria-label={t('Close')} title={t(running ? 'Hide and keep working' : 'Close')} onClick={() => (running ? novi.hideWheel() : act({ do: 'hide' }))}><X size={17} strokeWidth={2.4} /></button>
-        <button aria-label={t('Settings')} title={t('Settings')} onClick={() => novi.openSettings()}><Settings2 size={16} strokeWidth={2.2} /></button>
+        {!small && gear}
       </div>}
+      {small && !holding && !running && !PARENT[id] && !job && <div className="side l">{gear}</div>}
       {!running && !holding && (PARENT[id] || job) && <div className="side l"><button aria-label={t('Back')} title={t('Back')} onClick={back}><ArrowLeft className="flip" size={17} strokeWidth={2.4} /></button></div>}
 
       <div className="foot" aria-live="polite">
@@ -360,7 +387,7 @@ function App() {
           : null}
         {!job && !holding && (id === 'imageConvert' || id === 'videoConvert') && <div className="chips"><button className="chip" onClick={() => act({ do: 'tool', tool: 'convert' })}>{t('Quality and more options')}</button></div>}
       </div>
-    </div>
+    </div></div>
   )
 }
 

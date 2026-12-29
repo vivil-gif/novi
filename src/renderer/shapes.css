@@ -20,6 +20,5 @@
 /* The wheel: beside it, never over a tool. */
 .charms { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
 .charms img { position: absolute; height: auto; } .charms .moon { left: 512px; top: 72px; width: 54px; rotate: -8deg; } .charms .puff { left: 24px; top: 474px; width: 92px; }
-.opening .charms { animation: charm .3s var(--ease) .12s both; } @keyframes charm { from { opacity: 0; transform: translateY(10px); } }
 .star { position: absolute; width: 16px; height: 16px; background: #fff0cc; clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); animation: twinkle 3.6s ease-in-out infinite; }
 .s1 { left: 566px; top: 150px; } .s2 { left: 34px; top: 446px; width: 13px; height: 13px; animation-delay: -1.3s; } .s3 { left: 482px; top: 62px; width: 11px; height: 11px; animation-delay: -2.4s; }

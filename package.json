@@ -1,7 +1,7 @@
 {
   "name": "novi",
   "productName": "NOVI",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Radial file actions for images and videos on Windows",
   "main": "dist/main.js",
   "private": true,

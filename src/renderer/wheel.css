@@ -1,14 +1,16 @@
 @import './theme.css';
 /* Flat on purpose: plain petals on a dark disc, and the one you point at changes color. */
 html, body { background: transparent; }
-.stage { position: relative; width: 640px; height: 712px; }
-.disc { position: absolute; left: 20px; top: 20px; width: 600px; height: 600px; overflow: visible; filter: drop-shadow(0 5px 12px rgba(3, 5, 20, .5)); }
+.place { position: absolute; left: 0; top: 0; width: 640px; transform-origin: 0 0; } .place.glide { transition: transform .22s var(--ease); }
+.stage { position: relative; width: 640px; height: 712px; transform-origin: 320px 320px; }
+.disc { position: absolute; left: 20px; top: 20px; width: 600px; height: 600px; overflow: visible; }
+.shade { position: absolute; left: 50px; top: 50px; width: 540px; height: 540px; border-radius: 50%; box-shadow: 0 5px 14px rgba(3, 5, 20, .5); pointer-events: none; }
 .disk, .well { fill: var(--bg); }
 
-.opening .ringplate { animation: plate .34s var(--ease) both; }
-@keyframes plate { from { opacity: 0; transform: scale(.72); } }
-.seg { outline: none; animation: seg .36s var(--ease) both; animation-delay: calc(var(--i) * 13ms); }
-@keyframes seg { from { opacity: 0; transform: rotate(-14deg) scale(.7); } }
+/* A new menu turns in as one picture. */
+.petals { pointer-events: none; animation: petals .24s var(--ease); } .seg { outline: none; pointer-events: auto; }
+@keyframes petals { from { opacity: 0; transform: rotate(-9deg) scale(.93); } }
+.seg .pic { transition: transform .2s var(--ease); } .seg text { transition: opacity .15s; }
 .seg .face { fill: var(--act); transition: fill .12s; }
 .seg.on:not(.off) .face { fill: var(--pick); }
 .seg .body { transition: transform .18s var(--ease); }
@@ -29,8 +31,6 @@ html, body { background: transparent; }
 .tick.lit { fill: var(--pick); }
 
 .hub { position: absolute; left: 222px; top: 222px; width: 196px; height: 196px; border-radius: 50%; display: grid; justify-items: center; align-content: center; gap: 0; }
-.opening .hub { animation: hub .3s var(--ease) .04s both; }
-@keyframes hub { from { opacity: 0; transform: scale(.85); } }
 button.hub:hover .thumb { filter: brightness(.55); }
 .thumbs { position: relative; height: 92px; width: 144px; display: grid; place-items: center; margin-top: -10px; }
 .thumb { max-width: 138px; max-height: 92px; border-radius: 8px; display: block; background: var(--panel); transition: filter .15s; grid-area: 1 / 1; }
@@ -68,9 +68,8 @@ button.hub:hover .backmark, button.hub:focus-visible .backmark { opacity: 1; }
 /* press and hold: quicker to arrive, gone the moment it is let go */
 .stage { transition: opacity .09s; }
 .stage.gone { opacity: 0; }
-.held .ringplate { animation-duration: .2s !important; }
-.held .seg { animation-duration: .2s; animation-delay: calc(var(--i) * 5ms); }
-.held .hub { animation-duration: .16s; animation-delay: 0s; }
+.stage.leaving { opacity: 0; transform: scale(.94); transition: opacity .14s ease-in, transform .14s ease-in; pointer-events: none; }
+.held .petals { animation-duration: .16s; }
 .held .seg text { font-size: 16px; }
 .held .seg.word text { font-size: 22px; }
 .held .seg.big text { font-size: 22px; }
@@ -82,6 +81,27 @@ button.hub:hover .backmark, button.hub:focus-visible .backmark { opacity: 1; }
 .dots { display: flex; gap: 6px; margin-top: 11px; }
 .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); transition: background .15s; }
 .dots i.lit { background: var(--pick); }
+
+/* A small wheel: big signs in the petals, and the name of the one you point at in the middle. --u is one pixel on the screen, whatever the size. */
+.place .stage.small.small {
+  .seg:not(.word) text { opacity: 0; }
+  .facts, .hub .sub { display: none; }
+  .pill { max-width: 190px; margin-top: 0; padding: 0 calc(5 * var(--u)) calc(1 * var(--u)); border-radius: calc(5 * var(--u)); font-size: calc(9.5 * var(--u)); }
+  .aim { top: 50%; translate: 0 -50%; max-width: 260px; padding: calc(3 * var(--u)) calc(7 * var(--u)); border-radius: calc(9 * var(--u)); font-size: calc(10.5 * var(--u)); line-height: 1.2; white-space: normal; text-align: center; width: max-content; pointer-events: none; }
+  .hub:has(.aim) .pill, .hub:has(.aim) .dots { visibility: hidden; }
+  .hub:has(.aim) .thumbs, .hub:has(.aim) .logo { opacity: .35; }
+  .dots { gap: 12px; margin-top: 16px; } .dots i { width: 14px; height: 14px; }
+  .hub .pct { font-size: 60px; } .hub .lead { font-size: calc(12 * var(--u)); }
+  .badge { width: 52px; height: 52px; top: -14px; right: -12px; } .badge svg { width: 32px; height: 32px; }
+  .backmark { width: 80px; height: 80px; }
+  .foot { gap: calc(4 * var(--u)); }
+  .note { max-width: 636px; padding: calc(3 * var(--u)) calc(9 * var(--u)) calc(4 * var(--u)); border-radius: calc(11 * var(--u)); font-size: calc(11 * var(--u)); line-height: 1.3; }
+  .note small { font-size: calc(10 * var(--u)); }
+  .chips { gap: calc(4 * var(--u)); flex-wrap: wrap; justify-content: center; }
+  .chip { height: calc(22 * var(--u)); padding: 0 calc(9 * var(--u)); border-radius: calc(11 * var(--u)); font-size: calc(11 * var(--u)); }
+  .side { top: 4px; } .side.r { inset-inline: auto 4px; } .side.l { inset-inline: 4px auto; }
+  .side button { width: min(100px, calc(26 * var(--u))); height: min(100px, calc(26 * var(--u))); } .side button svg { width: 52%; height: 52%; }
+}
 
 /* Right to left: Back moves to the right with its arrow turned round; the wheel itself stays as it is. */
 [dir=rtl] .side.r { right: auto; left: 22px; } [dir=rtl] .side.l { left: auto; right: 22px; }

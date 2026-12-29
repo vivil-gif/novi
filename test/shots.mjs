@@ -14,7 +14,7 @@ const watch = (p, n) => { p.on('pageerror', (e) => console.log(n, 'PAGE ERROR', 
 watch(wheel, 'wheel')
 const snap = async (p, n, bg) => { const b = await p.screenshot({ omitBackground: !!bg }); await (bg ? sharp(b).flatten({ background: bg }) : sharp(b)).png().toFile(path.join(out, n + '.png')) }
 const f = (n) => path.join(samples, n)
-const open = async (...files) => { await wheel.evaluate((x) => novi.openFiles(x), files); await wheel.waitForSelector('.facts'); await wheel.waitForTimeout(600) }
+const open = async (...files) => { await wheel.evaluate((x) => novi.openFiles(x), files); await wheel.waitForSelector('.facts', { state: 'attached' }); await wheel.waitForTimeout(600) }
 const want = (n) => !only || only.split(',').includes(n)
 const seg = (l) => wheel.getByRole('menuitem', { name: l + '.' })
 if (want('wheel')) {

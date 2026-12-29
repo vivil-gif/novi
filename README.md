@@ -76,6 +76,7 @@ The hold tests feed simulated pointer messages. `test/viewers.mjs`, `test/fullsc
 - Animated GIF and WEBP keep their frames for resize, compress and conversion to WEBP. Other tools use the first frame.
 - BMP and GIF have no editable metadata. Layers and extra pages in TIFF are not kept.
 - NOVI rests while a program fills a screen: it closes its hidden windows after 20 seconds, looks at the mouse less often and asks Windows to run it economically. Exports run at a lower priority.
+- The wheel starts at 40% of its full size and can be set from 30% to 130%. Below 60% the petals show only their signs, and the middle names the one you point at.
 - Background removal needs several gigabytes of free memory on the graphics card. If that fails it uses the processor, which takes about ten seconds or more,
   and if that fails too, it says so. Large pictures are masked at 1024 by 1024, so very fine detail softens.
 - Windows puts new icons behind the arrow by the clock, and programs cannot move themselves out. Drag the icon next to the arrow once.

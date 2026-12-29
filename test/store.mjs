@@ -22,7 +22,7 @@ await t('Start with Windows turns on and off', async () => {
 })
 await t('REMOVE BG saves a transparent PNG', async () => {
   const p = path.join(dir, 'photo.jpg'), o = path.join(dir, 'photo-cutout.png'); copyFileSync(pic, p)
-  await wheel.evaluate((x) => { novi.openFiles([x]) }, p); await wheel.waitForSelector('.facts'); await sleep(450)
+  await wheel.evaluate((x) => { novi.openFiles([x]) }, p); await wheel.waitForSelector('.facts', { state: 'attached' }); await sleep(450)
   const s = wheel.getByRole('menuitem', { name: 'REMOVE BG.' }); if (!(await s.count())) { await wheel.mouse.move(300, 300); await wheel.mouse.wheel(0, 120); await sleep(500) }
   await s.click(); await until(() => existsSync(o), 'no file').catch(() => until(() => existsSync(o), 'no file')).catch(() => until(() => existsSync(o), 'no file after 24 s'))
   await sleep(300); ok((await sharp(o).metadata()).hasAlpha, 'no transparency')

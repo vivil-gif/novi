@@ -51,7 +51,7 @@ function saveSettings(patch: Partial<Settings>) {
   if (['hold', 'holdAlt', 'holdDelay', 'badge'].some((k) => k in patch)) { configureHelper(); trayMenu() }
   if ('badge' in patch || 'badgePos' in patch) { dismissed.clear(); syncBadge() }
   if ('theme' in patch) for (const w of [editor, settingsWin]) { w?.setBackgroundColor(theme(settings.theme).bg); w?.setTitleBarOverlay(bar()) }
-  if ('wheelScale' in patch && wheel) { scaleWheel(); placeWheel() }
+  if ('wheelScale' in patch && wheel) resizeWheel()
   sendSettings()
 }
 const bar = () => ({ color: '#00000000', symbolColor: theme(settings.theme).soft, height: 40 })
@@ -190,7 +190,7 @@ function createWheel() {
   })
   harden(wheel)
   wheel.loadURL('novi://wheel/wheel.html') // its own origin: zoom is shared between pages of one origin, and only the wheel scales
-  scaleWheel()
+  setFactor(wheelFactor())
   wheel.on('hide', syncBadge); wheel.on('show', syncBadge)
   wheel.on('closed', () => { wheel = null })
   wheel.on('close', (e) => { if (!quitting) { e.preventDefault(); dismissWheel() } })
@@ -201,14 +201,35 @@ function wheelFactor() {
   return Math.min(settings.wheelScale, area.height / WHEEL.h, area.width / WHEEL.w)
 }
 let factor = 1
-function scaleWheel() { factor = wheelFactor(); wheel?.webContents.setZoomFactor(factor) }
+/** Under a small wheel the words keep a size you can read, so they get more room. */
+const tall = (f: number) => Math.max(WHEEL.h, 604 + 84 / f)
+/** Set while the size is being changed in front of the person. The window is then as large as it may get and stays still; only the picture in it grows. */
+let roomy: { base: number; at: { x: number; y: number }; b: Electron.Rectangle } | null = null
+const wheelAt = () => { if (roomy) return roomy.at; const b = wheel!.getBounds(); return { x: b.x + b.width / 2, y: b.y + WHEEL.cy * factor } }
+function setFactor(f: number) { factor = f; roomy = null; wheel?.webContents.setZoomFactor(f); wheel?.webContents.send('scale', { f }) }
+
+function resizeWheel() {
+  if (!wheel) return
+  const f = wheelFactor(), at = wheelAt()
+  if (!inSight() || hold) { setFactor(f); placeWheel(at); return }
+  const a = screen.getDisplayNearestPoint(at).workArea, clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)), first = !roomy
+  if (!roomy) {
+    const most = Math.max(factor, Math.min(1.3, a.height / WHEEL.h, a.width / WHEEL.w)), width = Math.round(WHEEL.w * most), height = Math.round(Math.max(WHEEL.h * most, tall(factor) * factor))
+    roomy = { base: factor, at, b: { width, height, x: Math.round(clamp(at.x - width / 2, a.x, a.x + a.width - width)), y: Math.round(clamp(at.y - WHEEL.cy * most, a.y, a.y + a.height - height)) } }
+  }
+  const { base, b } = roomy, to = { x: clamp(roomy.at.x, a.x + 320 * f, a.x + a.width - 320 * f), y: clamp(roomy.at.y, a.y + WHEEL.cy * f, a.y + a.height - (tall(f) - WHEEL.cy) * f) }
+  const inside = (p: { x: number; y: number }) => ({ x: (p.x - b.x) / base, y: (p.y - b.y) / base })
+  wheel.webContents.send('scale', { f, k: f / base, ...inside(to), from: first ? inside(at) : undefined })
+  if (first) wheel.setBounds(b)
+}
+/** Before the window itself moves it goes back to fitting around the wheel. */
+function settleWheel() { if (roomy) { const at = roomy.at; setFactor(wheelFactor()); placeWheel(at) } }
 
 function placeWheel(at?: { x: number; y: number }) {
   if (!wheel) return
-  const b = wheel.getBounds()
-  const c = at ?? { x: b.x + b.width / 2, y: b.y + (b.height * WHEEL.cy) / WHEEL.h }
+  const c = at ?? wheelAt()
   const area = screen.getDisplayNearestPoint(c).workArea
-  const width = Math.round(WHEEL.w * factor), height = Math.round(WHEEL.h * factor)
+  const width = Math.round(WHEEL.w * factor), height = Math.round(tall(factor) * factor)
   const clamp = (v: number, lo: number, hi: number) => Math.round(Math.max(lo, Math.min(hi, v)))
   wheel.setBounds({ width, height, x: clamp(c.x - width / 2, area.x, area.x + area.width - width), y: clamp(c.y - WHEEL.cy * factor, area.y, area.y + area.height - height) })
 }
@@ -216,25 +237,39 @@ function placeWheel(at?: { x: number; y: number }) {
 const wheelReady = () => new Promise<void>((r) => { if (!wheel!.webContents.isLoading()) r(); else wheel!.webContents.once('did-finish-load', () => r()) })
 
 async function showWheel(at?: 'cursor' | 'center', focus = true) {
-  clearTimeout(fading)
   if (!wheel) createWheel()
   await wheelReady()
-  scaleWheel()
+  clearTimeout(fading)
+  const here = inSight(), was = wheelAt()
+  leaving = false
+  const fresh = !here || !!roomy || factor !== wheelFactor()
+  if (fresh) setFactor(wheelFactor())
   if (at === 'cursor') placeWheel(screen.getCursorScreenPoint())
-  else if (at === 'center' || !wheel!.isVisible()) {
+  else if (at === 'center' || !here) {
     const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
     placeWheel({ x: a.x + a.width / 2, y: a.y + a.height / 2 })
-  }
+  } else if (fresh) placeWheel(was)
   wheel!.setIgnoreMouseEvents(false)
   wheel!.setSkipTaskbar(false)
+  wheel!.webContents.send('shown', !here || !!at)
   if (focus) { wheel!.show(); wheel!.focus() } else wheel!.showInactive()
   wheel!.setAlwaysOnTop(true, 'pop-up-menu')
-  wheel!.webContents.send('shown')
+}
+
+/** The picture fades first and the window goes after it, so nothing vanishes in one step and nothing old flashes up next time. */
+let leaving = false
+const inSight = () => !!wheel?.isVisible() && !leaving
+function hideWheel() {
+  if (!wheel || !inSight()) return
+  leaving = true
+  wheel.setIgnoreMouseEvents(true) // what lies behind can be used at once
+  wheel.webContents.send('leave')
+  clearTimeout(fading); fading = setTimeout(() => { leaving = false; wheel?.hide() }, 170)
 }
 
 function dismissWheel() {
   if (!job && !settings.background && !editor?.isVisible() && !settingsWin) return quit()
-  wheel?.hide()
+  hideWheel()
 }
 
 // ---------------------------------------------------------------- press and hold
@@ -243,7 +278,8 @@ function dismissWheel() {
 let hold: { timer: NodeJS.Timeout; last: string } | null = null
 let pressed = false // the helper saw a file being held and has not seen it let go
 let fading: NodeJS.Timeout
-const HOLD_SCALE = 0.72 // the wheel wraps the file, so it is smaller than when opened on its own
+/** The wheel wraps the file, so it is smaller than when opened on its own, but a small one does not shrink further. */
+const holdSize = (s: number) => Math.max(Math.min(s, 0.4), s * 0.72)
 
 function followPointer() {
   if (!hold || !wheel) return
@@ -260,20 +296,19 @@ async function onHold(paths: string[], at: { x: number; y: number }) {
   if (!wheel) createWheel()
   if (wheel!.webContents.isLoading()) { await wheelReady(); if (!pressed || job) return } // just after a rest
   if (!wheel) return tell('end')
-  stopHold(); clearTimeout(fading)
+  stopHold(); clearTimeout(fading); leaving = false
   if (settings.dropTarget === 'drag') target?.hide()
   const c = screen.screenToDipPoint(at), area = screen.getDisplayNearestPoint(c).workArea
-  factor = Math.min(settings.wheelScale * HOLD_SCALE, area.height / 560, area.width / 560)
-  wheel.webContents.setZoomFactor(factor)
+  setFactor(Math.min(holdSize(settings.wheelScale), area.height / 560, area.width / 560))
   const r = 274 * factor, clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v)) // only the disc has to fit on the screen
   const x = clamp(c.x, area.x + r, area.x + area.width - r), y = clamp(c.y, area.y + r, area.y + area.height - r)
-  const bounds = { x: Math.round(x - (WHEEL.w / 2) * factor), y: Math.round(y - WHEEL.cy * factor), width: Math.round(WHEEL.w * factor), height: Math.round(WHEEL.h * factor) }
+  const bounds = { x: Math.round(x - (WHEEL.w / 2) * factor), y: Math.round(y - WHEEL.cy * factor), width: Math.round(WHEEL.w * factor), height: Math.round(tall(factor) * factor) }
   wheel.setBounds(bounds)
   // Details arrive a moment later; the wheel does not wait for them.
   const quick: FileInfo[] = files.map((p) => ({ id: p, path: p, name: path.basename(p), kind: kindOf(p)!, format: path.extname(p).slice(1).toLowerCase().replace('jpg', 'jpeg'), size: 0, width: 0, height: 0, acodec: '?' }))
   wheel.setIgnoreMouseEvents(false)
   wheel.setSkipTaskbar(true) // a taskbar button coming and going would shift the others
-  wheel.webContents.send('shown')
+  wheel.webContents.send('shown', true)
   wheel.webContents.send('hold', { files: quick, first: settings.holdFirst })
   wheel.showInactive()
   wheel.setAlwaysOnTop(true, 'screen-saver')
@@ -359,7 +394,7 @@ let editorInit: { tool: string; files: FileInfo[]; preset?: any; held?: boolean 
 async function openEditor(tool: string, files: FileInfo[], preset?: any, held?: boolean) {
   if (files.some((f) => !f.width)) files = await Promise.all(files.map((f) => probe(f.path))) // picked during a hold, before the details were in
   editorInit = { tool, files, preset, held }
-  wheel?.hide()
+  hideWheel()
   if (editor) { editor.webContents.reload(); front(editor); return }
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   const width = Math.min(1180, area.width - 40), height = Math.min(850, area.height - 40)
@@ -492,7 +527,7 @@ async function runJob(req: JobRequest, fromEditor: boolean) {
     if (fromEditor && !r.outputs.length) { back(r.errors[0]?.message ?? 'Nothing was saved.'); return }
     send('job', { state: 'done', op: req.op, ...r, outputs })
     if (fromEditor) editor?.destroy()
-    if (!wheel?.isVisible()) notify(r)
+    if (!inSight()) notify(r)
   } catch (e: any) {
     job = null
     const cancelled = e instanceof engine.CancelledError
@@ -502,7 +537,7 @@ async function runJob(req: JobRequest, fromEditor: boolean) {
 
   function back(message: string) { // return to the editor with every setting still in place
     send('job', { state: 'idle' })
-    wheel?.hide()
+    hideWheel()
     if (editor) { editor.show(); editor.webContents.send('job-failed', message) }
     else if (message) { showWheel('center'); send('job', { state: 'failed', message }) }
   }
@@ -524,7 +559,7 @@ function wire() {
   h('open-files', (_e, paths: string[], drag?: boolean) => { openFiles(paths, { focus: true, drag }) })
   h('pick-files', async (e) => { const f = await pickFiles(from(e)); if (f.length) openFiles(f) })
   h('use-selection', async () => { // the wheel itself is in front now, so step aside to reach Explorer
-    wheel?.hide(); await new Promise((r) => setTimeout(r, 180))
+    hideWheel(); await new Promise((r) => setTimeout(r, 340))
     const f = (await selection()).filter(kindOf)
     if (f.length) openFiles(f); else { await showWheel(); wheel?.webContents.send('toast', 'Nothing is selected in File Explorer. Select images or videos there first.') }
   })
@@ -563,9 +598,9 @@ function wire() {
     finally { if (slot && slots.get(slot) === c.id) slots.delete(slot) }
   })
 
-  ipcMain.on('ignore-mouse', (_e, on: boolean) => wheel?.setIgnoreMouseEvents(on, { forward: true }))
+  ipcMain.on('ignore-mouse', (_e, on: boolean) => { if (!leaving) wheel?.setIgnoreMouseEvents(on, { forward: true }) })
   let grab: { x: number; y: number } | null = null
-  ipcMain.on('move-start', (e) => { const w = BrowserWindow.fromWebContents(e.sender)!, c = screen.getCursorScreenPoint(), b = w.getBounds(); grab = { x: c.x - b.x, y: c.y - b.y } })
+  ipcMain.on('move-start', (e) => { const w = BrowserWindow.fromWebContents(e.sender)!; if (w === wheel) settleWheel(); const c = screen.getCursorScreenPoint(), b = w.getBounds(); grab = { x: c.x - b.x, y: c.y - b.y } })
   ipcMain.on('move', (e) => {
     const w = BrowserWindow.fromWebContents(e.sender)
     if (!w || !grab) return
@@ -584,10 +619,10 @@ function wire() {
     saveSettings({ targetPos: { x: f((b.x - a.x - 12) / (a.width - 116)), y: f((b.y - a.y - 12) / (a.height - 116)) } })
   })
   ipcMain.on('target-enter', () => { if (settings.dropTarget === 'drag') target?.hide(); if (dragFiles.length) openFiles(dragFiles, { at: 'cursor', focus: false, drag: true }); else showWheel('cursor', false) })
-  ipcMain.on('hold-out', () => { stopHold(); tell('end'); wheel?.hide() }) // dragged past the wheel: an ordinary drag from here on
+  ipcMain.on('hold-out', () => { stopHold(); tell('end'); hideWheel() }) // dragged past the wheel: an ordinary drag from here on
   ipcMain.on('hold-done', () => { stopHold(); clearTimeout(fading); fading = setTimeout(() => wheel?.hide(), 320) }) // already invisible; kept until the drop has landed so it cannot fall through to a folder
   ipcMain.on('hold-work', () => { stopHold(); clearTimeout(fading); fading = setTimeout(() => wheel?.setIgnoreMouseEvents(true), 320) }) // working unseen; the desktop below is free again
-  ipcMain.on('hold-keep', () => { stopHold(); clearTimeout(fading); wheel?.setIgnoreMouseEvents(false); placeWheel(); wheel?.setSkipTaskbar(false); wheel?.focus() })
+  ipcMain.on('hold-keep', () => { stopHold(); clearTimeout(fading); leaving = false; wheel?.setIgnoreMouseEvents(false); placeWheel(); wheel?.setSkipTaskbar(false); wheel?.focus() })
   ipcMain.on('badge-click', onBadge)
   ipcMain.on('badge-close', () => { if (view) dismissed.add(viewKey(view)); syncBadge() })
   ipcMain.on('target-click', () => showWheel('center'))
