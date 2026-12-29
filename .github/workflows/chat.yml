@@ -1,0 +1,40 @@
+# Tests the support chat on Cloudflare's own runtime, on one of GitHub's PCs. It publishes nothing.
+name: Chat
+on:
+  push:
+    paths: ['chat/**', 'website/**', '.github/workflows/chat.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  chat:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    env:
+      NOVI_CHAT: http://localhost:8787
+      NOVI_REPO: ${{ github.repository }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: npm install --no-audit --no-fund
+        working-directory: chat
+      - shell: bash
+        run: |
+          say() { sed 's/\x1b\[[0-9;]*m//g' "$1" | tr -d '\r' | tail -"$2" | awk -v ORS='%0A' '{print}' | sed "s/^/::error title=$1::/"; echo; }
+          node website/build.mjs
+          (cd chat && npx --no-install wrangler deploy --dry-run) > dry.txt 2>&1 || { say dry.txt 25; exit 1; }
+          printf 'RESEND_KEY=test\nRESEND_URL=http://127.0.0.1:8790\nOWNER_KEY=test-inbox-password\nSITE=http://localhost:4173\nOWNER_EMAIL=owner@example.com\n' > chat/.dev.vars
+          node website/serve.mjs & 
+          (cd chat && npx --no-install wrangler dev --port 8787 --ip localhost > ../wrangler.log 2>&1) &
+          for i in $(seq 60); do curl -sf http://localhost:8787/api/status && break; sleep 1; done
+          code=0; node chat/test.mjs http://localhost:8787 chat-pictures > result.txt 2>&1 || code=$?
+          cat result.txt
+          if [ $code != 0 ]; then say result.txt 30; say wrangler.log 40; fi
+          exit $code

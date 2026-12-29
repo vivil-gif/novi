@@ -62,6 +62,7 @@ jobs:
       - run: node website/build.mjs
         env:
           NOVI_REPO: ${{ github.repository }}
+          NOVI_CHAT: https://novi-chat.vibotspace.workers.dev # the support chat (chat/); without it the support page shows only the email address
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: website/site

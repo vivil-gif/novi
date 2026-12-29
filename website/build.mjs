@@ -12,10 +12,14 @@ const repo = process.env.NOVI_REPO ?? '', { version } = JSON.parse(readFileSync(
 if (repo && !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('not a repository: ' + repo)
 const home = repo && `https://github.com/${repo}`, installer = `${home}/releases/download/v${version}/NOVI-Setup-${version}.exe`
 
+// Where the support chat runs (see chat/). While it is empty the support page shows only the email address.
+const chat = process.env.NOVI_CHAT ?? '', mail = 'vibotspace@gmail.com'
+if (chat && !/^(https:\/\/[\w.-]+|http:\/\/localhost:\d+)$/.test(chat)) throw new Error('not a chat address: ' + chat)
+
 const here = import.meta.dirname, src = path.join(here, 'src'), out = path.join(here, 'site')
 rmSync(out, { recursive: true, force: true }); mkdirSync(path.join(out, 'ar'), { recursive: true })
 for (const d of ['img', 'fonts']) cpSync(path.join(src, d), path.join(out, d), { recursive: true })
-for (const f of ['style.css', 'demo.js']) cpSync(path.join(src, f), path.join(out, f))
+for (const f of ['style.css', 'demo.js', ...(chat ? ['support.js'] : [])]) cpSync(path.join(src, f), path.join(out, f))
 // Tool names come from the app itself, so the site always says what the app says.
 const tmp = path.join(out, 'i18n.mjs'); await build({ entryPoints: [path.join(here, '../src/shared/i18n.ts')], bundle: true, format: 'esm', outfile: tmp, logLevel: 'error' })
 const i18n = await import('file:///' + tmp.replaceAll('\\', '/')); rmSync(tmp)
@@ -48,14 +52,14 @@ for (const lang of ['en', 'ar']) {
   const sky = (inside) => `<div class="sky" aria-hidden="true">${inside}</div>`, bank = (k) => `<div class="bank ${k}" aria-hidden="true"></div>`
   const page = (file, title, desc, body, extra = '') => writeFileSync(path.join(out, lang === 'en' ? '' : 'ar', file), starry(`<!doctype html>
 <html lang="${lang}" dir="${s.dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; font-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; font-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'${file === 'support.html' && chat ? `; connect-src ${chat} ${chat.replace(/^http/, 'ws')}` : ''}">
 <title>${title}</title><meta name="description" content="${esc(desc)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta name="theme-color" content="#0d0e10">
 <link rel="icon" href="${up}img/icon.png"><link rel="alternate" hreflang="${s.otherLang}" href="${to(file)}"><link rel="preload" href="${up}fonts/baloo-bhaijaan-2-${lang === 'ar' ? 'arabic' : 'latin'}-wght-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="${up}style.css">${extra}</head>
 <body><a class="skip" href="#main">${s.skip}</a>
 <header class="top"><a class="brand" href="./" aria-label="${s.home}"><img src="${up}img/logo-small.webp" alt="" width="40" height="40">NOVI</a>
-<nav aria-label="${s.nav}"><a href="./#tools">${s.tools}</a><a href="privacy"${file === 'privacy.html' ? ' aria-current="page"' : ''}>${s.privacy}</a><a lang="${s.otherLang}" href="${to(file)}">${s.other}</a></nav></header>
+<nav aria-label="${s.nav}"><a href="./#tools">${s.tools}</a><a href="privacy"${file === 'privacy.html' ? ' aria-current="page"' : ''}>${s.privacy}</a><a class="help" href="support"${file === 'support.html' ? ' aria-current="page"' : ''}>${s.sNav}</a><a lang="${s.otherLang}" href="${to(file)}">${s.other}</a></nav></header>
 <main id="main">${body}</main>
-<footer><p>${s.foot}${repo ? ` <a href="${home}">${s.code}</a>` : ''}</p><p>${s.trade}</p></footer></body></html>`))
+<footer><p>${s.foot}${repo ? ` <a href="${home}">${s.code}</a>` : ''} <a href="support">${s.sNav}</a></p><p>${s.trade}</p></footer></body></html>`))
 
   page('index.html', s.title, s.desc, `
 <section class="hero">${sky(art('cloud-b', 720, 268, 'drift one', false) + art('cloud-a', 720, 402, 'drift two', false))}<div class="say"><h1>${s.h1}</h1><p>${s.lead}</p>${cta}<small>${s.free}</small></div>
@@ -80,7 +84,20 @@ ${bank('flip')}
 <section class="end"><h2>${s.endH}</h2>${cta}<small>${s.free}</small></section>
 ${bank('back last')}`, `<script src="${up}demo.js" defer></script>`)
 
-  page('privacy.html', s.pTitle, s.pDesc, `<section class="door"><div><h1>${s.ph1}</h1><p>${s.upd}</p></div></section>${bank('front')}<article class="policy"><p class="short">${s.short}</p>${s.policy.map(([h, ps]) => `<h2>${h}</h2>${ps.map((p) => `<p>${p}</p>`).join('')}`).join('')}</article>`)
+  const c = s.chat, site = s.policy.findIndex(([h]) => h === s.policy.at(-3)[0]), policy = chat ? s.policy.flatMap((x, i) => (i === site ? [s.policyChat, [x[0], [s.policySite, ...x[1].slice(1)]]] : [x])) : s.policy
+  const field = (n, label, input) => `<label for="chat-${n}">${label}</label>${input.replace('>', ` id="chat-${n}">`)}`
+  page('support.html', s.sTitle, s.sDesc, `<section class="door"><div><h1>${s.sH}</h1><p>${chat ? s.sP : s.sP0}</p></div></section>${bank('front')}<section class="help-me">${chat ? `<div class="chat" hidden data-chat="${chat}" data-say="${esc(JSON.stringify(c.say))}" role="region" aria-label="${c.label}">
+<p class="who" role="status"><i></i><span></span></p>
+<form class="start" novalidate>${field('text', c.text, '<textarea name="text" rows="4" maxlength="4000" dir="auto" required></textarea>')}
+<div class="two"><div>${field('email', c.email, '<input name="email" type="email" autocomplete="email" inputmode="email" maxlength="200" dir="ltr" required aria-describedby="chat-why">')}</div><div>${field('name', c.name, '<input name="name" autocomplete="name" maxlength="60" dir="auto">')}</div></div>
+<small id="chat-why">${c.emailWhy}</small><p class="err" role="alert"></p><div class="row"><button class="small">${c.send}</button><a href="privacy">${c.privacy}</a></div></form>
+<div class="talk" hidden><div class="log" role="log" aria-live="polite" tabindex="0" aria-label="${c.label}"></div>
+<form class="send"><textarea rows="2" maxlength="4000" dir="auto" aria-label="${c.write}" placeholder="${c.write}"></textarea><button class="small">${c.send}</button></form><p class="note" role="status"></p>
+<div class="row"><small class="mail">${c.to} <b dir="ltr"></b> <button class="change">${c.change}</button></small><button class="leave">${c.leave}</button></div>
+<form class="fix" novalidate hidden><input type="email" dir="ltr" maxlength="200" aria-label="${c.email}"><button class="small">${c.save}</button></form></div></div>
+<noscript><p>${c.noJs}</p></noscript>` : ''}<p class="write">${s.sMail} <a href="mailto:${mail}" dir="ltr">${mail}</a></p></section>`, chat ? `<script src="${up}support.js" defer></script>` : '')
+
+  page('privacy.html', s.pTitle, s.pDesc, `<section class="door"><div><h1>${s.ph1}</h1><p>${s.upd}</p></div></section>${bank('front')}<article class="policy"><p class="short">${s.short}</p>${policy.map(([h, ps]) => `<h2>${h}</h2>${ps.map((p) => `<p>${p}</p>`).join('')}`).join('')}</article>`)
 }
 // A short address for the installer: <website>/download starts the download from the locked GitHub release.
 if (repo) {
