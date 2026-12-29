@@ -12,3 +12,7 @@ store-test*
 NOVI App
 *.lnk
 .claude
+
+# the chat, when it runs on this PC
+.wrangler
+.dev.vars

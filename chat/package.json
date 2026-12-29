@@ -1,0 +1,1 @@
+{ "name": "novi-chat", "private": true, "type": "module", "license": "GPL-3.0-or-later", "devDependencies": { "wrangler": "4" } }

@@ -1,0 +1,14 @@
+{
+  // NOVI's support chat, on Cloudflare. RESEND_KEY and OWNER_KEY are secrets: they are typed into Cloudflare, never into this file.
+  "name": "novi-chat",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "keep_vars": true,
+  "durable_objects": { "bindings": [{ "name": "DESK", "class_name": "Desk" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Desk"] }],
+  "vars": {
+    "SITE": "https://novihere.com",
+    "OWNER_EMAIL": "vibotspace@gmail.com",
+    "FROM": "NOVI <support@novihere.com>"
+  }
+}

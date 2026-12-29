@@ -4,9 +4,9 @@ import { mkdirSync } from 'node:fs'
 const out = process.argv[2]; mkdirSync(out, { recursive: true })
 const b = await chromium.launch({ channel: 'msedge' }), U = 'http://localhost:4173/'
 let bad = 0; const ok = (v, m) => { console.log((v ? 'ok    ' : 'FAIL  ') + m); if (!v) bad++ }
-await Promise.all(['', 'ar/'].flatMap((l) => ['index.html', 'privacy.html'].flatMap((p) => [1440, 1174, 1024, 768, 390, 340].map(async (w) => {
+await Promise.all(['', 'ar/'].flatMap((l) => ['index.html', 'privacy.html', 'support.html'].flatMap((p) => [1440, 1174, 1024, 768, 390, 340].map(async (w) => {
   const c = await b.newContext({ viewport: { width: w, height: w < 700 ? 800 : 900 }, reducedMotion: 'reduce' }), g = await c.newPage(), errs = [], n = `${l || 'en/'}${p} ${w}`
-  g.on('console', (m) => m.type() === 'error' && errs.push(m.text())); g.on('pageerror', (e) => errs.push(e.message)); g.on('request', (r) => r.url().startsWith(U) || errs.push('outside request ' + r.url()))
+  g.on('console', (m) => m.type() === 'error' && errs.push(m.text())); g.on('pageerror', (e) => errs.push(e.message)); g.on('request', (r) => r.url().startsWith(U) || (process.env.NOVI_CHAT && p === 'support.html' && r.url().startsWith(process.env.NOVI_CHAT)) || errs.push('outside request ' + r.url()))
   await g.goto(U + l + p); await g.evaluate(async () => { for (const i of document.images) { i.loading = 'eager' } await Promise.all([...document.images].filter((i) => i.getAttribute('src')).map((i) => i.decode().catch(() => { throw new Error('picture ' + i.src) }))); await document.fonts.ready }).catch((e) => errs.push(e.message))
   const over = await g.evaluate(() => { const W = document.documentElement.clientWidth; return [...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && !e.closest('svg, .cmp, .skip, .sky') && (r.right > W + 1 || r.left < -1) }).map((e) => e.tagName + '.' + e.className).slice(0, 4) })
   if (await g.evaluate(() => [500, -500].some((x) => { scrollTo(x, 0); return scrollX !== 0 }))) errs.push('page scrolls sideways')

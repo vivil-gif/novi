@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>NOVI inbox</title>
+<style nonce="%NONCE%">
+:root { --deep: #0d0e10; --paper: #1b1d20; --dusk: #26292c; --ring: #5d6165; --petal: #c5ccd1; --ink: #17191c; --mist: #b3b9be; }
+* { box-sizing: border-box; margin: 0; } [hidden] { display: none !important; }
+body { background: var(--deep); color: #f1f3f4; font: 16px/1.55 'Segoe UI', system-ui, sans-serif; height: 100dvh; display: grid; }
+button, input, textarea { font: inherit; color: inherit; } button { border: 0; background: none; cursor: pointer; border-radius: 14px; } :focus-visible { outline: 3px solid var(--petal); outline-offset: 2px; }
+input, textarea { background: var(--deep); border: 1.5px solid #43474b; border-radius: 16px; padding: 11px 16px; width: 100%; }
+.go { background: var(--petal); color: var(--ink); font-weight: 650; padding: 11px 22px; border-radius: 22px; } .go:disabled { opacity: .55; }
+h1 { font-size: 22px; } small, .soft { color: var(--mist); font-size: 14px; } .bad { color: #ffb4a8; }
+#door { place-self: center; width: min(360px, 92vw); display: grid; gap: 14px; }
+#desk { display: grid; grid-template: auto minmax(0, 1fr) / 330px minmax(0, 1fr); min-height: 0; height: 100dvh; }
+header { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: var(--paper); } header h1 { margin-inline-end: auto; } header button { padding: 6px 12px; } header button:hover, .tools button:hover { background: var(--dusk); }
+#list { overflow-y: auto; border-inline-end: 1px solid var(--dusk); padding: 10px; display: grid; gap: 4px; align-content: start; }
+#list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; text-align: start; padding: 11px 14px; width: 100%; } #list button:hover { background: var(--paper); } #list button.on { background: var(--dusk); }
+#list b, #list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #list span { color: var(--mist); font-size: 14px; } #list i { font-style: normal; background: var(--petal); color: var(--ink); border-radius: 12px; padding: 0 8px; font-size: 13px; font-weight: 700; justify-self: end; align-self: center; }
+#chat { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; } .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 20px; border-bottom: 1px solid var(--dusk); } .tools div { margin-inline-end: auto; min-width: 0; overflow-wrap: anywhere; } .tools button { padding: 6px 12px; }
+#msgs { overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 10px; } #msgs div { max-width: min(80%, 620px); padding: 10px 17px; border-radius: 20px; background: var(--dusk); white-space: pre-wrap; overflow-wrap: anywhere; align-self: start; border-end-start-radius: 6px; } #msgs .owner { align-self: end; background: var(--ring); border-radius: 20px; border-end-end-radius: 6px; } #msgs small { align-self: start; margin-top: -6px; } #msgs .owner + small { align-self: end; }
+#say { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; padding: 14px 20px; align-items: end; } #say textarea { resize: none; max-height: 200px; } #say p { grid-column: 1 / -1; }
+#none { place-self: center; padding: 30px; text-align: center; } #back { display: none; }
+@media (max-width: 760px) { #desk { grid-template-columns: minmax(0, 1fr); } #desk.open #list, #desk:not(.open) :is(#chat, #none) { display: none !important; } #back { display: block; } #list { border: 0; } header { padding-inline: 12px; gap: 4px; } header h1 { font-size: 18px; } header * { white-space: nowrap; } header small { font-size: 12px; } .tools { flex-wrap: nowrap; padding-inline: 8px; } }
+</style></head><body>
+<form id="door" hidden><h1>NOVI inbox</h1><label for="key">Your inbox password</label><input id="key" type="password" autocomplete="current-password" required><button class="go">Open inbox</button><p class="bad" role="alert"></p></form>
+<div id="desk" hidden><header><h1>NOVI inbox</h1><small id="state" aria-live="polite"></small><button id="out">Sign out</button></header>
+<div id="list"></div><p id="none" class="soft">Pick a conversation.</p>
+<section id="chat" hidden><div class="tools"><button id="back">Back</button><div><b id="name"></b><br><small id="mail"></small></div><button id="del">Delete</button></div><div id="msgs" role="log" aria-live="polite"></div>
+<form id="say"><textarea id="text" rows="2" maxlength="4000" dir="auto" aria-label="Your answer" placeholder="Write an answer"></textarea><button class="go">Send</button><p class="soft" id="note" role="status"></p></form></section></div>
+<script nonce="%NONCE%">
+const $ = (s) => document.querySelector(s), make = (t, o) => Object.assign(document.createElement(t), o)
+let ws, open = null, chats = [], tries = 0, timer, lost = false
+const ask = async (p, body) => { const r = await fetch('/inbox/' + p, body ? { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {}); const j = await r.json().catch(() => ({})); if (r.status === 401 && p !== 'login') door(); if (!r.ok) throw Object.assign(new Error(j.error ?? r.status), { status: r.status }); return j }
+const door = () => { $('#door').hidden = false; $('#desk').hidden = true; clearTimeout(timer); ws?.close(); ws = null; $('#key').focus() }
+const when = (t) => new Date(t).toLocaleString([], new Date(t).toDateString() === new Date().toDateString() ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short' })
+const state = () => { $('#state').textContent = ws?.readyState !== 1 ? 'Connecting…' : document.hidden ? '' : 'Visitors see that you’re here' }
+function drawList() {
+  const n = chats.reduce((a, c) => a + c.unread, 0); document.title = (n ? `(${n}) ` : '') + 'NOVI inbox'
+  $('#list').replaceChildren(...(chats.length ? chats.map((c) => { const b = make('button', { className: c.id === open ? 'on' : '' }); b.append(make('b', { textContent: c.name || c.email, dir: 'auto' }), make('small', { textContent: when(c.last) }), make('span', { textContent: (c.who === 'owner' ? 'You: ' : '') + c.text, dir: 'auto' })); if (c.unread) b.append(make('i', { textContent: c.unread, ariaLabel: c.unread + ' new' })); b.onclick = () => show(c.id); return b }) : [make('p', { className: 'soft', textContent: 'No messages yet. New ones appear here and in your email.' })]))
+}
+async function load() { const d = await ask('data'); chats = d.chats; $('#door').hidden = true; $('#desk').hidden = false; if (!open) $('#none').textContent = d.mail ? 'Pick a conversation.' : 'Emails are not set up yet: RESEND_KEY is missing in Cloudflare.'; drawList() }
+let asked = 0
+async function show(id, quiet) {
+  const mine = ++asked; if (!quiet) { open = id; $('#text').value = sessionStorage['draft:' + id] ?? '' }
+  const c = await ask('chat?id=' + id).catch((e) => { if (e.status === 404 && open === id) shut(); throw e }); if (mine !== asked || open !== id) return
+  $('#none').hidden = true; $('#chat').hidden = false; $('#desk').classList.add('open'); $('#name').textContent = c.name || c.email; $('#mail').textContent = c.email + (c.online ? ' · has the chat open' : '') + (c.lang === 'ar' ? ' · Arabic page' : '')
+  const last = c.msgs.at(-1), seen = c.msgs.filter((m) => m.who === 'owner').at(-1)
+  $('#msgs').replaceChildren(...c.msgs.flatMap((m) => [make('div', { className: m.who, textContent: m.text, dir: 'auto' }), make('small', { textContent: when(m.at) + (m === seen ? (m.n <= c.mailed ? ' · emailed' : c.error ? '' : ' · email goes out in a moment') : '') })]))
+  $('#note').replaceChildren(); if (c.error) { const b = make('button', { type: 'button', className: 'go', textContent: 'Try now' }); b.onclick = () => ask('retry', { chat: id }).then(() => { $('#note').textContent = 'Trying again…' }); $('#note').append(make('span', { className: 'bad', textContent: `Your answer is saved, but the email has not gone out: ${c.error}. NOVI keeps trying. ` }), b) }
+  $('#msgs').scrollTop = 1e9; if (!document.hidden && last) await ask('read', { chat: id, n: last.n }); drawList(); if (!quiet && innerWidth > 760) $('#text').focus()
+}
+const shut = () => { open = null; $('#chat').hidden = true; $('#none').hidden = false; $('#desk').classList.remove('open'); drawList() }
+function live() {
+  clearTimeout(timer); ws = new WebSocket(location.origin.replace('http', 'ws') + '/inbox/live'); state()
+  const w = ws, beat = setInterval(() => w.readyState === 1 && w.send('{"type":"ping"}'), 45000)
+  ws.onopen = () => { tries = 0; here(); refresh() }
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.type !== 'pong') refresh() }
+  ws.onclose = () => { clearInterval(beat); if (w !== ws) return; state(); timer = setTimeout(() => ask('data').then(live, () => $('#desk').hidden || live()), Math.min(30000, 1000 * 2 ** tries++)) }
+}
+const here = () => { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'here', here: !document.hidden })); state() }
+let soon; const refresh = () => { clearTimeout(soon); soon = setTimeout(() => load().then(() => open && show(open, true)).catch(() => {}), 80) }
+document.addEventListener('visibilitychange', () => { here(); if (!document.hidden && !$('#desk').hidden) refresh() })
+$('#door').onsubmit = async (e) => { e.preventDefault(); const p = $('#door .bad'); p.textContent = ''; try { await ask('login', { key: $('#key').value }); $('#key').value = ''; await load(); live() } catch (x) { p.textContent = x.status === 401 ? 'That password isn’t right.' : x.status === 429 ? 'Too many tries. Wait 15 minutes.' : x.status === 503 ? 'Set OWNER_KEY in Cloudflare first (12 characters or more).' : 'The inbox can’t be reached. Try again.' } }
+let sending = false, pending = null
+$('#say').onsubmit = async (e) => {
+  e.preventDefault(); const t = $('#text'), text = t.value.trim(), chat = open; if (!text || sending) return
+  if (pending?.text !== text || pending.chat !== chat) pending = { chat, text, id: crypto.randomUUID() }
+  sending = true; $('#say .go').disabled = true
+  try { await ask('reply', pending); pending = null; delete sessionStorage['draft:' + chat]; if (open === chat) t.value = ''; await show(open, true) } catch { $('#note').textContent = 'Not sent. Your text is still here, try again.' } finally { sending = false; $('#say .go').disabled = false }
+}
+$('#text').oninput = (e) => { sessionStorage['draft:' + open] = e.target.value }
+$('#text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && innerWidth > 760) { e.preventDefault(); $('#say').requestSubmit() } }
+$('#back').onclick = shut; $('#out').onclick = () => ask('logout', {}).finally(door)
+$('#del').onclick = async () => { if (confirm('Delete this conversation for good? The visitor will not see it any more either.')) { await ask('delete', { chat: open }); shut(); await load() } }
+load().then(live, () => door())
+</script></body></html>
