@@ -35,7 +35,7 @@ for (const lang of ['en', 'ar']) {
   await is(lang + ' Escape keeps the keys', 'shortcut', lang === 'en' ? 'Control+Shift+F9' : 'Control+Alt+F8', async () => { await s.locator('.keys').click(); await s.keyboard.press('Escape'); await sleep(150); if (s.isClosed()) throw new Error('window closed') })
   for (const [i, v] of ['always', 'off', 'drag'].entries()) await is(`${lang} drop spot ${v}`, 'dropTarget', v, () => pick('drop', 0, [1, 2, 0][i]))
   await app.evaluate(({ dialog }, d) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [d] }) }, path.join(dir, 'my pictures'))
-  await is(lang + ' folder', 'destDir', path.join(dir, 'my pictures'), () => pick('results', 0, 1)); if (!/my pictures/.test(await room('results').innerText())) { bad++; console.log('FAIL  folder name not shown') }
+  await is(lang + ' folder', 'destDir', path.join(dir, 'my pictures'), () => pick('results', 0, 1)); if (!(await room('results').getByText('my pictures').waitFor().then(() => true, () => false))) { bad++; console.log('FAIL  folder name not shown') }
   await is(lang + ' beside', 'destDir', '', () => pick('results', 0, 0)); await is(lang + ' quality', 'quality', lang === 'en' ? 70 : 90, () => slide('results', 0, lang === 'en' ? 70 : 90))
   await is(lang + ' wheel size', 'wheelScale', lang === 'en' ? 1.2 : 0.9, () => slide('app', 0, lang === 'en' ? 120 : 90))
   await is(lang + ' tray off', 'background', false, () => flip('app')); await is(lang + ' tray on', 'background', true, () => flip('app'))
