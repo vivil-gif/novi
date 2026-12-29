@@ -20,9 +20,11 @@ for (const f of ['style.css', 'demo.js']) cpSync(path.join(src, f), path.join(ou
 const tmp = path.join(out, 'i18n.mjs'); await build({ entryPoints: [path.join(here, '../src/shared/i18n.ts')], bundle: true, format: 'esm', outfile: tmp, logLevel: 'error' })
 const i18n = await import('file:///' + tmp.replaceAll('\\', '/')); rmSync(tmp)
 
-const pics = [['REMOVE BG', 'UserRoundX'], ['ADD BG', 'Image'], ['COMPRESS', 'Minimize2'], ['EDIT', 'SlidersHorizontal'], ['CROP', 'Crop'], ['RESIZE', 'Maximize2'], ['ANNOTATE', 'PenLine'], ['REDACT', 'EyeOff'], ['METADATA', 'Tag']]
+const pics = [['REMOVE BG', 'UserRoundX'], ['ADD BG', 'Image'], ['COMPRESS', 'Minimize2'], ['EDIT', 'SlidersHorizontal'], ['CROP', 'Crop'], ['RESIZE', 'Maximize2'], ['ANNOTATE', 'PenLine'], ['REDACT', 'EyeOff'], ['METADATA', 'Tag'], ['TWITCH', 'Emote']]
 const vids = [['TRIM', 'Scissors'], ['GIF', 'Repeat'], ['COMPRESS', 'Minimize2'], ['SPEED', 'Gauge'], ['EXTRACT', 'ImageDown'], ['MUTE AUDIO', 'VolumeX'], ['ROTATE', 'RotateCw'], ['CROP', 'Crop'], ['RESIZE', 'Maximize2'], ['EDIT', 'SlidersHorizontal'], ['ANNOTATE', 'PenLine'], ['METADATA', 'Tag']]
-const icon = (n) => { if (!L[n]) throw new Error('no icon ' + n); return renderToStaticMarkup(createElement(L[n], { size: 24, strokeWidth: 2, 'aria-hidden': true })) }
+// The app's own drawing for TWITCH: a chat bubble with a smile.
+const emote = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.2h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4h-4.6L9 21.6v-3.4H6a4 4 0 0 1-4-4v-7a4 4 0 0 1 4-4z"/><path d="M8.4 11.6a3.8 3.8 0 0 0 7.2 0M9 7.8v.4M15 7.8v.4"/></svg>'
+const icon = (n) => { if (n === 'Emote') return emote; if (!L[n]) throw new Error('no icon ' + n); return renderToStaticMarkup(createElement(L[n], { size: 24, strokeWidth: 2, 'aria-hidden': true })) }
 const esc = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
 const words = (s) => s.replace(/[A-Z]{2,}( [A-Z]{2,})*/, (m) => m[0] + m.slice(1).toLowerCase()).replace(/ bg$/i, ' background') // the list reads as text, not as buttons
 

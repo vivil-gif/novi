@@ -5,7 +5,7 @@
 
   const desk = $('.desk'), say = JSON.parse(desk.dataset.say), star = $('#star'), wheel = $('.wheel'), made = $('.made'), win = $('.win'), tell = $('.tell p'), swap = $('.swap'), again = $('.again')
   const pages = { tools: $('[data-page=tools]'), formats: $('[data-page=formats]') }
-  const names = { tools: ['compress', 'metadata', 'edit', 'annotate', 'addbg', 'cutout', 'crop', 'resize', 'redact'], formats: ['png', 'webp', 'heic', 'tiff', 'avif', 'bmp', 'pdf'] }
+  const names = { tools: ['compress', 'metadata', 'edit', 'annotate', 'addbg', 'cutout', 'crop', 'resize', 'redact', 'twitch'], formats: ['png', 'webp', 'heic', 'tiff', 'avif', 'bmp', 'pdf'] }
   const sizes = { png: '1.04 MB', webp: '37 KB', heic: '186 KB', tiff: '823 KB', avif: '29 KB', bmp: '6.95 MB', pdf: '89 KB', cutout: '489 KB' } // what NOVI really wrote
   let page = 'tools', mode = '', on = -1, timer = 0, from = null, lastTurn = 0, held = false
   const segs = () => [...pages[page].querySelectorAll('.seg')]

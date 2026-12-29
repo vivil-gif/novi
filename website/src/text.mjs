@@ -2,7 +2,7 @@
 // {words} get little stars around them.
 export const en = {
   // One line for each tool, in the order of the lists in build.mjs.
-  picsD: ["Cuts out your subject. Poof, see-through PNG!","Put something pretty behind it","Makes the file tiny, and shows you the size first","Play with light, color and sharpness","Keep the good part, bye to the rest","Bigger or smaller, you’re the boss","Draw, point and scribble all over it","Hide your secrets for good","See what the file says about you, then change it or wipe it"],
+  picsD: ["Cuts out your subject. Poof, see-through PNG!","Put something pretty behind it","Makes the file tiny, and shows you the size first","Play with light, color and sharpness","Keep the good part, bye to the rest","Bigger or smaller, you’re the boss","Draw, point and scribble all over it","Hide your secrets for good","See what the file says about you, then change it or wipe it","Make emotes and badges in every size Twitch wants"],
   vidsD: ["Keep just the good bit","Turn your favorite bit into a GIF that loops and loops","Squish the file smaller","Slooow mo or zoooom","Grab a frame or just the sound","Shhh! The picture stays exactly the same","Turn it or flip it","Keep only part of the frame","Change the resolution","Play with light, color and sharpness","Text and shapes, right when you want them","Title, dates and place. Change them or wipe them"],
   dir: 'ltr', other: 'العربية', otherLang: 'ar',
   title: 'NOVI is here to make your life easier :3!', desc: 'A magical wheel full of magical goodies! A free Windows app for pictures and videos.',
@@ -44,7 +44,7 @@ export const en = {
 }
 export const ar = {
   // One line for each tool, in the order of the lists in build.mjs.
-  picsD: ["تقص لك العنصر وبوووف، PNG بخلفية شفافة!","حط وراها شي حلو","تصغّر الملف وتوريك حجمه أول","العب بالإضاءة والألوان والحدة","خلي الحلو وباي للباقي","كبّرها أو صغّرها، أنت المدير","ارسم وأشّر وشخبط على راحتك","خبّي أسرارك للأبد","شوف وش يقول الملف عنك، وغيّره أو امسحه"],
+  picsD: ["تقص لك العنصر وبوووف، PNG بخلفية شفافة!","حط وراها شي حلو","تصغّر الملف وتوريك حجمه أول","العب بالإضاءة والألوان والحدة","خلي الحلو وباي للباقي","كبّرها أو صغّرها، أنت المدير","ارسم وأشّر وشخبط على راحتك","خبّي أسرارك للأبد","شوف وش يقول الملف عنك، وغيّره أو امسحه","سوّ إيموتات وشارات بكل مقاسات تويتش"],
   vidsD: ["خلي المقطع الحلو بس","حوّل أحلى جزء إلى GIF يلف ويلف","اضغط الملف وصغّره","بطيييء أو طيااارة","خذ لقطة أو الصوت لحاله","ششش! والصورة تبقى زي ما هي","لفه أو اقلبه","خلي جزء من الصورة بس","غيّر الدقة","العب بالإضاءة والألوان والحدة","كلام وأشكال بالوقت اللي تباه","العنوان والتاريخ والمكان، غيّرها أو امسحها"],
   dir: 'rtl', other: 'English', otherLang: 'en',
   title: 'نوفي موجود عشان يسهل حياتكم ⁦:3⁩!', desc: 'عجلة سحرية مليانة حاجات سحرية! تطبيق مجاني للصور والفيديو على Windows.',
