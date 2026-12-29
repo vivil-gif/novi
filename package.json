@@ -99,11 +99,11 @@
       "icon": "build/icon.ico"
     },
     "appx": {
-      "identityName": "NOVI.NOVI",
-      "publisher": "CN=NOVI",
-      "publisherDisplayName": "NOVI",
+      "identityName": "vivil.NOVIWheel",
+      "publisher": "CN=E32135A0-D904-43FA-827B-A59182D5A4A0",
+      "publisherDisplayName": "vivil",
       "applicationId": "NOVI",
-      "displayName": "NOVI",
+      "displayName": "NOVI Wheel",
       "backgroundColor": "transparent",
       "languages": [
         "en-US",
