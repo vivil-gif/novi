@@ -78,7 +78,23 @@ function bindShortcut() {
   if (!ok) shortcutError = 'Another program already uses this shortcut. Choose a different one.'
 }
 
+// While the settings window waits for new keys, the old ones rest. Otherwise pressing them would open the wheel and never reach the window.
+let listening = false, heldUntil = 0 // the new keys are still held down from choosing them: that must not open the wheel
+function listenShortcut(on: boolean) {
+  heldUntil = 0; if (on === listening) return
+  listening = on; if (on) globalShortcut.unregisterAll(); else bindShortcut()
+}
+/** Uses the new keys at once. If Windows refuses them, the old ones come back. */
+function pickShortcut(keys: string) {
+  globalShortcut.unregisterAll(); listening = false
+  let ok = false
+  try { ok = globalShortcut.register(keys, onShortcut) } catch { /* not a valid accelerator */ }
+  if (!ok) { bindShortcut(); return false }
+  heldUntil = Date.now() + 2000; saveSettings({ shortcut: keys }); return true
+}
+
 async function onShortcut() {
+  if (Date.now() < heldUntil) return
   const files = (await selection()).filter(kindOf)
   if (!files.length && view?.path) { // the file open in the viewer in front
     files.push(view.path)
@@ -426,7 +442,7 @@ function openSettings(room?: string) {
   harden(settingsWin)
   settingsWin.loadURL('novi://app/settings.html' + (room ? '#' + room : ''))
   settingsWin.once('ready-to-show', () => settingsWin?.show())
-  settingsWin.on('closed', () => { settingsWin = null; syncBadge() })
+  settingsWin.on('closed', () => { settingsWin = null; listenShortcut(false); syncBadge() })
 }
 
 // ---------------------------------------------------------------- Twitch emotes and badges
@@ -618,6 +634,7 @@ function wire() {
   h('updates', (_e, what) => updates(what))
   h('get-novi', () => shell.openExternal('https://novihere.com/'))
   h('settings-set', (_e, patch) => saveSettings(patch))
+  h('shortcut-listen', (_e, on) => listenShortcut(on === true)); h('shortcut-pick', (_e, keys) => pickShortcut(String(keys)))
   h('run', (e, req: JobRequest) => runJob(req, !!editor && e.sender === editor.webContents))
   h('cancel-job', () => { if (job) engine.cancel(job.id) })
   h('hide-wheel', dismissWheel)

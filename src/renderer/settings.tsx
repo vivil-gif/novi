@@ -4,14 +4,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Settings, UpdateState } from '../shared/types'
 import { t } from '../shared/i18n'
+import { isGreedy, isMod, modsOf, pretty, shortcutOf } from '../shared/keys'
 import { applyLook } from './lang'
 import { Shapes } from './shapes'
 import { THEMES, type ThemeName } from '../shared/themes'
 import { Check, Choice, Slider, api } from './ui'
 import { FolderDown, Gift, Hand, Inbox, Info, Keyboard, Languages, Palette, Star } from 'lucide-react'
-
-const KEYS: Record<string, string> = { ' ': 'Space', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', '+': 'Plus' }
-const pretty = (s: string) => s.replace('Control', 'Ctrl').replace('Super', 'Win').split('+').join(' + ')
 
 /** The parts of the page: the icon, the plain name for finding it, and the title. */
 const ROOMS = [
@@ -26,6 +24,42 @@ const ROOMS = [
   ['app', Info, 'NOVI itself', 'All about me'],
 ] as const
 type Room = (typeof ROOMS)[number][0]
+
+/** The button that waits for new keys. It always stops waiting: after a key, a click elsewhere, Escape, or when the window loses the keyboard. */
+function Keys({ now, on, error }: { now: string; on: boolean; error: string }) {
+  const [rec, setRec] = useState(false), [held, setHeld] = useState(''), [tip, setTip] = useState(''), btn = useRef<HTMLButtonElement>(null)
+  useEffect(() => { if (!on) setRec(false) }, [on])
+  useEffect(() => {
+    if (!rec) return
+    let down = '', done = false, picked = false // the app itself stops listening when it gets the new keys
+    const hold = (s: string) => { down = s; setHeld(s) }, stop = () => { done = true; setRec(false); setHeld('') }
+    const use = async (e: KeyboardEvent) => {
+      const keys = shortcutOf(e); if (!keys) return setTip('I can’t use that key. Try another one!')
+      picked = true; stop(); setTip('')
+      addEventListener('keyup', () => api.listenShortcut(false), { capture: true, once: true }) // let go: from now on the keys open the wheel
+      if (!(await api.pickShortcut(keys))) setTip('Windows or another program already uses those keys. Try others!')
+    }
+    const press = (e: KeyboardEvent) => {
+      e.preventDefault(); e.stopPropagation(); if (done || e.repeat) return
+      if (isMod(e.key)) { setTip(''); return hold(modsOf(e).join('+')) }
+      if (e.key === 'Escape' && !modsOf(e).length) { setTip(''); return stop() }
+      void use(e)
+    }
+    const release = (e: KeyboardEvent) => {
+      if (done) return
+      e.preventDefault(); if (e.key === 'PrintScreen') return void use(e) // Windows only tells when it is let go
+      if (isMod(e.key) && down) { const left = modsOf(e).join('+'); hold(left); if (!left) setTip('Press one more key with it! If nothing happens, Windows or another program already uses those keys.') }
+    }
+    const away = () => { if (down) setTip('Windows or another program already uses those keys. Try others!'); stop() }
+    const click = (e: PointerEvent) => { if (!btn.current?.contains(e.target as Node)) { setTip(''); stop() } }
+    void api.listenShortcut(true)
+    addEventListener('keydown', press, true); addEventListener('keyup', release, true); addEventListener('blur', away); addEventListener('pointerdown', click, true)
+    return () => { removeEventListener('keydown', press, true); removeEventListener('keyup', release, true); removeEventListener('blur', away); removeEventListener('pointerdown', click, true); if (!picked) void api.listenShortcut(false) }
+  }, [rec])
+  const say = tip || (rec ? 'Any key works! Click somewhere else to keep the old ones.' : on && !error && isGreedy(now) ? 'While I’m on, these keys only call me. They won’t do anything else.' : '')
+  return <><div className="row tall"><span>{t('The magic keys')}{say && <small role="status">{t(say)}</small>}</span><button ref={btn} className={`btn keys ${rec ? 'rec' : ''}`} disabled={!on} onClick={() => { setTip(''); setRec(!rec) }}>{held ? <bdi dir="ltr">{pretty(held)} + …</bdi> : rec ? t('Press your new keys!') : <bdi dir="ltr">{pretty(now)}</bdi>}</button></div>
+    {on && error && !rec && <p className="oops" role="alert">{t(error)}</p>}</>
+}
 
 /** Holding the star for the chosen time shows what that time feels like. Nothing is saved. */
 function TryHold({ ms }: { ms: number }) {
@@ -61,25 +95,14 @@ function Update({ u, version }: { u: UpdateState; version: string }) {
 }
 
 function App() {
-  const [s, setS] = useState<(Settings & { shortcutError: string; startupBlocked: boolean; packaged: boolean; version: string }) | null>(null), [rec, setRec] = useState(false), [up, setUp] = useState<UpdateState | null>(null)
+  const [s, setS] = useState<(Settings & { shortcutError: string; startupBlocked: boolean; packaged: boolean; version: string }) | null>(null), [up, setUp] = useState<UpdateState | null>(null)
   const [room, setRoom] = useState<Room>('language'), list = useRef<HTMLDivElement>(null), going = useRef(0)
   useEffect(() => { const get = (x: any) => { applyLook(x); document.title = t('NOVI settings'); setS(x) }; api.getSettings().then(get); return api.on('settings', get) }, [])
   useEffect(() => { api.updates().then(setUp); return api.on('update', setUp) }, [])
   const go = (r: Room) => { setRoom(r); going.current = Date.now() + 900; list.current!.querySelector(`[data-room=${r}]`)!.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }) }
   // The notice and the tray open the page at the updates.
   const ready = !!(s && up); useEffect(() => { if (!ready) return; if (location.hash === '#update') go('update'); return api.on('room', go) }, [ready])
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => {
-      if (!rec) { if (e.key === 'Escape') window.close(); return }
-      e.preventDefault(); e.stopPropagation()
-      if (e.key === 'Escape') return setRec(false)
-      if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return
-      const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super'].filter(Boolean)
-      if (!mods.length && !/^F\d+$/.test(e.key)) return // a bare letter would hijack typing everywhere
-      setRec(false); api.setSettings({ shortcut: [...mods, KEYS[e.key] ?? (e.code.startsWith('Key') ? e.code.slice(3) : e.code.startsWith('Digit') ? e.code.slice(5) : e.key)].join('+') })
-    }
-    addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true)
-  }, [rec])
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') window.close() }; addEventListener('keydown', k); return () => removeEventListener('keydown', k) }, [])
   if (!s) return null
   const save = (p: Partial<Settings>) => { const next = { ...s, ...p }; if ('theme' in p || 'shapes' in p) applyLook(next); setS(next); api.setSettings(p) }
   const corner = [[0, 0], [1, 0], [0, 1], [1, 1]].findIndex(([x, y]) => Math.abs(s.badgePos.x - x) < 0.02 && Math.abs(s.badgePos.y - y) < 0.02)
@@ -104,7 +127,7 @@ function App() {
           <div className="screen" role="group" aria-label={t('Where do I sit?')}>{['Top left', 'Top right', 'Bottom left', 'Bottom right'].map((n, i) => <button key={n} aria-label={t(n)} title={t(n)} aria-pressed={corner === i} onClick={() => save({ badgePos: { x: i % 2, y: i > 1 ? 1 : 0 } })} />)}<img src="logo-small.png" alt="" style={{ left: `calc(${s.badgePos.x * 100}% + ${8 - s.badgePos.x * 44}px)`, top: `calc(${s.badgePos.y * 100}% + ${8 - s.badgePos.y * 44}px)` }} draggable={false} /></div></div>
         <div className="row wrap"><span>{t('If you hide me, I come back')}</span><Choice value={s.badgeAgain} options={[['next', 'With the next file'], ['window', 'With the next window'], ['restart', 'When NOVI restarts']]} onChange={(v) => save({ badgeAgain: v as Settings['badgeAgain'] })} /></div></>)}
       {at('keys', <><Check on={s.shortcutOn} onChange={(v) => save({ shortcutOn: v })} note="Works anywhere! Pick files in File Explorer or on the desktop, or open one in a viewer, then press the keys. The wheel pops up right at your mouse.">Call the wheel with my keyboard</Check>
-        <div className="row"><span>{t('The magic keys')}</span><button className={`btn keys ${rec ? 'rec' : ''}`} disabled={!s.shortcutOn} onClick={() => setRec(true)}>{rec ? t('Press your new keys!') : <bdi dir="ltr">{pretty(s.shortcut)}</bdi>}</button></div>{s.shortcutOn && s.shortcutError && <p className="oops" role="alert">{t(s.shortcutError)}</p>}</>)}
+        <Keys now={s.shortcut} on={s.shortcutOn} error={s.shortcutError} /></>)}
       {at('drop', <><div className="row"><span>{t('When do I show it?')}</span><Choice value={s.dropTarget} options={[['drag', 'While you drag'], ['always', 'All the time'], ['off', 'Nope, never']]} onChange={(v) => save({ dropTarget: v })} /></div>
         <p>{(s.dropTarget === 'off' ? ['Okay, no drop spot for now. It went to sleep!'] : ['A tiny wheel waits at the edge of your screen. Drag files onto it, the big wheel opens under your mouse, then drop them on what you want!', ...(s.dropTarget === 'drag' ? ['It only peeks out while you drag pictures or videos from File Explorer.', 'Wanna move it? Pick “All the time” first.'] : [])]).map(t).join(' ')}</p></>)}
       {at('results', <><div className="row"><span>{t('Put them')}</span><Choice value={s.destDir ? 'dir' : 'beside'} options={[['beside', 'Right beside the original'], ['dir', s.destDir ? <bdi>{s.destDir.split('\\').pop() || s.destDir}</bdi> : 'In a folder I pick']]} onChange={async (v) => { if (v === 'beside') return save({ destDir: '' }); const d = await api.pickFolder(); if (d) save({ destDir: d }) }} /></div>
