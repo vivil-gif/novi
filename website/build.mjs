@@ -1,6 +1,7 @@
 // Builds the website into website/site. node website/build.mjs   Then look at it with: node website/serve.mjs
 import { build } from 'esbuild'
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -20,6 +21,8 @@ const here = import.meta.dirname, src = path.join(here, 'src'), out = path.join(
 rmSync(out, { recursive: true, force: true }); mkdirSync(path.join(out, 'ar'), { recursive: true })
 for (const d of ['img', 'fonts']) cpSync(path.join(src, d), path.join(out, d), { recursive: true })
 for (const f of ['style.css', 'demo.js', ...(chat ? ['support.js'] : [])]) cpSync(path.join(src, f), path.join(out, f))
+// Every version of these files gets its own address, so a browser never uses an old saved copy with a new page.
+const at = (f) => `${f}?v=${createHash('sha256').update(readFileSync(path.join(src, f))).digest('hex').slice(0, 10)}`
 // Tool names come from the app itself, so the site always says what the app says.
 const tmp = path.join(out, 'i18n.mjs'); await build({ entryPoints: [path.join(here, '../src/shared/i18n.ts')], bundle: true, format: 'esm', outfile: tmp, logLevel: 'error' })
 const i18n = await import('file:///' + tmp.replaceAll('\\', '/')); rmSync(tmp)
@@ -54,7 +57,7 @@ for (const lang of ['en', 'ar']) {
 <html lang="${lang}" dir="${s.dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; font-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'${file === 'support.html' && chat ? `; connect-src ${chat} ${chat.replace(/^http/, 'ws')}` : ''}">
 <title>${title}</title><meta name="description" content="${esc(desc)}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta name="theme-color" content="#0d0e10">
-<link rel="icon" href="${up}img/icon.png"><link rel="alternate" hreflang="${s.otherLang}" href="${to(file)}"><link rel="preload" href="${up}fonts/baloo-bhaijaan-2-${lang === 'ar' ? 'arabic' : 'latin'}-wght-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="${up}style.css">${extra}</head>
+<link rel="icon" href="${up}img/icon.png"><link rel="alternate" hreflang="${s.otherLang}" href="${to(file)}"><link rel="preload" href="${up}fonts/baloo-bhaijaan-2-${lang === 'ar' ? 'arabic' : 'latin'}-wght-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="${up}${at('style.css')}">${extra}</head>
 <body><a class="skip" href="#main">${s.skip}</a>
 <header class="top"><a class="brand" href="./" aria-label="${s.home}"><img src="${up}img/logo-small.webp" alt="" width="40" height="40">NOVI</a>
 <nav aria-label="${s.nav}"><a href="./#tools">${s.tools}</a><a href="privacy"${file === 'privacy.html' ? ' aria-current="page"' : ''}>${s.privacy}</a><a class="help" href="support"${file === 'support.html' ? ' aria-current="page"' : ''}>${s.sNav}</a><a lang="${s.otherLang}" href="${to(file)}">${s.other}</a></nav></header>
@@ -82,7 +85,7 @@ ${bank('flip')}
 <section class="stay"><div><h2>${s.pH}</h2><p>${s.p1}</p><p>${s.p2}</p><a href="privacy">${s.pMore}</a></div></section>
 <section class="good"><h2>${s.gH}</h2><dl>${s.good.map(([q, a]) => `<div><dt>${q}</dt><dd>${esc(a)}</dd></div>`).join('')}</dl></section>
 <section class="end"><h2>${s.endH}</h2>${cta}<small>${s.free}</small></section>
-${bank('back last')}`, `<script src="${up}demo.js" defer></script>`)
+${bank('back last')}`, `<script src="${up}${at('demo.js')}" defer></script>`)
 
   const c = s.chat, site = s.policy.findIndex(([h]) => h === s.policy.at(-3)[0]), policy = chat ? s.policy.flatMap((x, i) => (i === site ? [s.policyChat, [x[0], [s.policySite, ...x[1].slice(1)]]] : [x])) : s.policy
   const field = (n, label, input) => `<label for="chat-${n}">${label}</label>${input.replace('>', ` id="chat-${n}">`)}`
@@ -95,7 +98,7 @@ ${bank('back last')}`, `<script src="${up}demo.js" defer></script>`)
 <form class="send"><textarea rows="2" maxlength="4000" dir="auto" aria-label="${c.write}" placeholder="${c.write}"></textarea><button class="small">${c.send}</button></form><p class="note" role="status"></p>
 <div class="row"><small class="mail">${c.to} <b dir="ltr"></b> <button class="change">${c.change}</button></small><button class="leave">${c.leave}</button></div>
 <form class="fix" novalidate hidden><input type="email" dir="ltr" maxlength="200" aria-label="${c.email}"><button class="small">${c.save}</button></form></div></div>
-<noscript><p>${c.noJs}</p></noscript>` : ''}<p class="write">${s.sMail} <a href="mailto:${mail}" dir="ltr">${mail}</a></p></section>`, chat ? `<script src="${up}support.js" defer></script>` : '')
+<noscript><p>${c.noJs}</p></noscript>` : ''}<p class="write">${s.sMail} <a href="mailto:${mail}" dir="ltr">${mail}</a></p></section>`, chat ? `<script src="${up}${at('support.js')}" defer></script>` : '')
 
   page('privacy.html', s.pTitle, s.pDesc, `<section class="door"><div><h1>${s.ph1}</h1><p>${s.upd}</p></div></section>${bank('front')}<article class="policy"><p class="short">${s.short}</p>${policy.map(([h, ps]) => `<h2>${h}</h2>${ps.map((p) => `<p>${p}</p>`).join('')}`).join('')}</article>`)
 }
@@ -104,7 +107,7 @@ if (repo) {
   mkdirSync(path.join(out, 'download'))
   writeFileSync(path.join(out, 'download/index.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self'">
-<meta http-equiv="refresh" content="1; url=${installer}"><title>NOVI</title><link rel="icon" href="../img/icon.png"><link rel="stylesheet" href="../style.css"></head>
+<meta http-equiv="refresh" content="1; url=${installer}"><title>NOVI</title><link rel="icon" href="../img/icon.png"><link rel="stylesheet" href="../${at('style.css')}"></head>
 <body><header class="top"><a class="brand" href="../"><img src="../img/logo-small.webp" alt="" width="40" height="40">NOVI</a></header>
 <main><section class="get"><h2>NOVI ${version}</h2><a class="cta" href="${installer}">${plain(text.en.get)} / <span lang="ar" dir="rtl">${plain(text.ar.get)}</span></a></section></main></body></html>`)
 }
