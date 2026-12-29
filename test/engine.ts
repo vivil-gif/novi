@@ -10,6 +10,8 @@ import { probeFile, runJob } from '../src/engine/index'
 import { exiftoolPath, FFMPEG, type Ctx } from '../src/engine/util'
 import { load, toSrgb, previewCompress, readMeta } from '../src/engine/image'
 import { probe, previewGif, estimateVideo, filmstrip, proxy } from '../src/engine/video'
+import { fewer, layout, makeTwitch, saveTwitch, tidy } from '../src/engine/twitch'
+import { TWITCH } from '../src/shared/twitch'
 import { NEUTRAL } from '../src/shared/adjust'
 
 const sh = promisify(execFile)
@@ -285,10 +287,52 @@ async function errors() {
   await t('100 megapixel image', async () => { const p = path.join(S, 'huge.jpg'); await sharp({ create: { width: 12000, height: 8400, channels: 3, background: '#467' } }).jpeg().toFile(p); await job('resize', p, { mode: 'percent', percent: 50 }); await job('edit', p, { ...NEUTRAL, contrast: 20 }); return `peak ${(process.resourceUsage().maxRSS / 1024) | 0} MB` })
 }
 
+async function twitch() {
+  const look = (o: any = {}) => ({ kind: 'emote', fit: 'whole', cut: false, frame: 0, ...o }) as any
+  const rolls = async (name: string, w: number, h: number, n: number, delay: number | number[], paint: (x: number, y: number, f: number) => number[]) => {
+    const px = Buffer.alloc(w * h * 4 * n); for (let f = 0, o = 0; f < n; f++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++, o += 4) px.set(paint(x, y, f), o)
+    const p = path.join(S, name); await sharp(px, { raw: { width: w, height: h * n, channels: 4, pageHeight: h } as any, limitInputPixels: 2e9 }).gif({ delay: Array.isArray(delay) ? delay : Array(n).fill(delay), loop: 0 }).toFile(p); return p
+  }
+  const ball = (w: number, h: number, step: number) => (x: number, y: number, f: number) => (Math.hypot(x - 50 - f * step, y - h / 2) < 40 ? [255, 40, 90, 255] : [0, 0, 0, 0])
+  // Each file is read again and held against Twitch's rules.
+  const rules = async (r: any, kind: 'emote' | 'badge') => { eq(r.files.map((f: any) => f.size), [...TWITCH[kind].sizes]); for (const f of r.files) { const m = await sharp(f.path, { animated: true }).metadata(); eq([m.width, m.pageHeight ?? m.height], [f.size, f.size], 'size'); eq(m.format, r.animated ? 'gif' : 'png'); eq(f.bytes, (await fs.stat(f.path)).size); ok(f.bytes <= (r.animated ? TWITCH.emote.gif : TWITCH[kind].png), `${f.size} is ${f.bytes} bytes`); if (r.animated) ok((m.pages ?? 1) <= 60, `${m.pages} frames`) } }
+  const at = async (f: string, x: number, y: number) => { const { data, info } = await sharp(f).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); const o = (y * info.width + x) * 4; return [...data.subarray(o, o + 4)] }
+
+  const wide = path.join(S, 'wide ünï.png'); await sharp({ create: { width: 600, height: 300, channels: 4, background: '#0000' } }).composite([{ input: Buffer.from('<svg width="600" height="300"><rect x="100" width="400" height="300" fill="#2060ff"/><rect x="250" y="100" width="100" height="100" fill="#ff3366" fill-opacity="0.5"/></svg>') }]).png().toFile(wide)
+  await t('emote: three PNG sizes, clear parts stay clear', async () => { const r = await makeTwitch(wide, look(), ctx()); await rules(r, 'emote'); ok(!r.opaque, 'opaque'); eq((await at(r.files[0].path, 2, 2))[3], 0, 'corner'); const c = await at(r.files[0].path, 30, 56); near(c[0], 32, 3); near(c[2], 255, 3); eq(c[3], 255) })
+  await t('badge: three PNG sizes under 25 KB', async () => { const n = path.join(S, 'noise.png'); await sharp({ create: { width: 800, height: 800, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 80 } } as any }).png().toFile(n); const r = await makeTwitch(n, look({ kind: 'badge' }), ctx()); await rules(r, 'badge'); ok(r.opaque, 'should say that nothing is clear'); return r.files.map((f) => f.bytes).join(', ') + ' bytes' })
+  await t('fill crops, whole keeps', async () => { const a = await makeTwitch(wide, look({ fit: 'fill' }), ctx()); eq((await at(a.files[0].path, 2, 2))[3], 255) })
+  await t('half-clear edges keep their color', async () => { const p = path.join(S, 'soft.png'); await sharp({ create: { width: 400, height: 400, channels: 4, background: { r: 250, g: 20, b: 60, alpha: 0.5 } } }).png().toFile(p); const c = await at((await makeTwitch(p, look(), ctx())).files[1].path, 20, 20); near(c[0], 250, 3); near(c[1], 20, 3); near(c[3], 128, 2) })
+  for (const [n, make] of [['jpeg', (s: any, p: string) => s.jpeg().toFile(p)], ['webp', (s: any, p: string) => s.webp().toFile(p)], ['tiff', (s: any, p: string) => s.tiff().toFile(p)]] as const) await t(`from ${n}, turned the right way up`, async () => { const p = path.join(S, 'in.' + n); await make(sharp({ create: { width: 90, height: 300, channels: 3, background: '#30a060' } }).withMetadata({ orientation: n === 'jpeg' ? 6 : 1 }), p); const r = await makeTwitch(p, look(), ctx()); await rules(r, 'emote'); eq((await at(r.files[0].path, 3, 56))[3] > 0, n === 'jpeg', 'direction'); ok(r.opaque, 'a photo with room around it has no clear background') })
+  await t('moving emote keeps every frame, its speed and its clear parts', async () => {
+    const d = [40, 80, 120, 200, 50, 60, 70, 90, 100, 110], p = await rolls('ball.gif', 300, 200, 10, d, ball(300, 200, 20)), r = await makeTwitch(p, look(), ctx()); await rules(r, 'emote'); eq([r.animated, r.had, r.frames, r.opaque], [true, 10, 10, false])
+    for (const f of r.files) { const m = await sharp(f.path, { animated: true }).metadata(); eq(m.delay, d); eq(m.loop, 0) }
+    for (const i of [0, 9]) { const { data } = await sharp(r.files[0].path, { page: i }).ensureAlpha().raw().toBuffer({ resolveWithObject: true }), x = Math.round((50 + i * 20) * 112 / 300), o = (56 * 112 + x) * 4; eq(data[o + 3], 255, 'ball in frame ' + i); eq(data[(56 * 112 + (i ? 4 : 100)) * 4 + 3], 0, 'trail in frame ' + i) }
+  })
+  await t('a long animation comes down to 60 frames and keeps its length', async () => { const p = await rolls('long.gif', 200, 200, 150, 30, ball(200, 200, 0.8)), r = await makeTwitch(p, look(), ctx()); await rules(r, 'emote'); eq([r.had, r.frames], [150, 60]); near((await sharp(r.files[2].path, { animated: true }).metadata()).delay!.reduce((a, b) => a + b), 4500, 10, 'length') })
+  await t('a busy animation is squeezed under 512 KB', async () => { let k = 7; const rnd = () => (k = (k * 16807) % 2147483647) & 255, p = await rolls('busy.gif', 128, 128, 80, 40, () => [rnd(), rnd(), rnd(), 255]), r = await makeTwitch(p, look(), ctx()); await rules(r, 'emote'); return `${r.frames} frames, ${r.files.map((f) => f.bytes).join(', ')} bytes` })
+  await t('frames without a delay play at the usual speed', async () => { const p = await rolls('quick.gif', 120, 120, 5, 0, ball(120, 120, 5)); eq((await sharp((await makeTwitch(p, look(), ctx())).files[0].path, { animated: true }).metadata()).delay, Array(5).fill(100)) })
+  await t('moving WEBP becomes a GIF', async () => { const g = path.join(S, 'ball.gif'), p = path.join(S, 'ball.webp'); await sharp(g, { animated: true }).webp().toFile(p); const r = await makeTwitch(p, look(), ctx()); await rules(r, 'emote'); eq(r.frames, 10) })
+  await t('badge from a GIF is the chosen frame', async () => { const g = path.join(S, 'ball.gif'); for (const i of [0, 9]) { const r = await makeTwitch(g, look({ kind: 'badge', frame: i }), ctx()); await rules(r, 'badge'); eq(r.animated, false); eq((await at(r.files[0].path, Math.round((50 + i * 20) * 72 / 300), 36))[3], 255, 'frame ' + i) } })
+  await t('a tiny picture is noticed', async () => { const p = path.join(S, 'tiny.png'); await sharp({ create: { width: 40, height: 40, channels: 4, background: '#f00' } }).png().toFile(p); ok((await makeTwitch(p, look(), ctx())).small, 'not noticed') })
+  await t('junk is explained', async () => { const p = path.join(S, 'junk.gif'); await fs.writeFile(p, 'nope'.repeat(99)); await makeTwitch(p, look(), ctx()).then(() => { throw new Error('worked') }, (e) => ok(/damaged/.test(e.message), e.message)) })
+  await t('frame plan', async () => { const f = fewer(Array(100).fill(50), 60); eq(f.pick.length, 60); eq(f.delay.reduce((a, b) => a + b), 5000); eq(f.pick[0], 0); ok(f.delay.every((d) => d >= 20), 'too short'); eq(fewer([10, 20], 60).pick, [0, 1]) })
+  await t('names Windows accepts', async () => { eq(['a/b:c?', 'CON', '  ', 'dots...', 'مرحبا', '../..'].map(tidy), ['a b c', 'CON_', 'picture', 'dots', 'مرحبا', '.. ..'.replace(/[. ]+$/, '') || 'picture']) })
+  await t('ZIP and folder hold every size, with Arabic and repeated names', async () => {
+    const e = await makeTwitch(path.join(S, 'ball.gif'), look(), ctx()), b = await makeTwitch(wide, look({ kind: 'badge' }), ctx()), items: any = [{ name: 'مرحبا', kind: 'emote', files: e.files }, { name: 'Hi', kind: 'badge', files: b.files }, { name: 'hi', kind: 'badge', files: b.files }]
+    const want = ['Badges/Hi/Hi-18.png', 'Badges/Hi/Hi-36.png', 'Badges/Hi/Hi-72.png', 'Badges/hi (2)/hi (2)-18.png', 'Badges/hi (2)/hi (2)-36.png', 'Badges/hi (2)/hi (2)-72.png', 'Emotes/مرحبا/مرحبا-112.gif', 'Emotes/مرحبا/مرحبا-28.gif', 'Emotes/مرحبا/مرحبا-56.gif']
+    const tree = async (d: string) => (await fs.readdir(d, { recursive: true, withFileTypes: true })).filter((x) => x.isFile()).map((x) => path.relative(d, path.join(x.parentPath, x.name)).replaceAll('\\', '/')).sort()
+    const z = path.join(O, 'all.zip'), out = path.join(dir, 'unzipped'); eq(await saveTwitch(items, { zip: z }, ctx()), z); await saveTwitch(items, { zip: z }, ctx()) // named in Save As, so it is replaced
+    await sh('powershell', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${z}' -DestinationPath '${out}'`]); eq(await tree(path.join(out, 'NOVI Twitch')), want.sort())
+    for (const l of layout(items)) ok((await fs.readFile(path.join(out, 'NOVI Twitch', l.to))).equals(await fs.readFile(l.from)), l.to + ' changed')
+    const a = await saveTwitch(items, { dir: O }, ctx()), c = await saveTwitch(items, { dir: O }, ctx()); eq([path.basename(a), path.basename(c)], ['NOVI Twitch', 'NOVI Twitch (2)']); eq(await tree(c), want)
+  })
+}
+
 ;(async () => {
   await fs.rm(dir, { recursive: true, force: true })
   await fs.mkdir(S, { recursive: true }); await fs.mkdir(O, { recursive: true })
-  await ({ image: images, video: videos, errors } as any)[suite]()
+  await ({ image: images, video: videos, errors, twitch } as any)[suite]()
   console.log(`${suite}: ${pass} passed, ${fail} failed`)
   process.exit(fail ? 1 : 0)
 })()

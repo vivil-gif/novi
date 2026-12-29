@@ -8,6 +8,7 @@ import os from 'node:os'
 import * as engine from './engine'
 import { startUpdates, updates, updateState } from './update'
 import { DEFAULT_SETTINGS, type FileInfo, type JobRequest, type JobResult, type Settings, type UpdateState } from '../shared/types'
+import type { TwitchItem } from '../shared/twitch'
 import { IMAGE_EXTS, VIDEO_EXTS, kindOf } from '../shared/formats'
 import { setLang, t } from '../shared/i18n'
 import { theme } from '../shared/themes'
@@ -26,6 +27,7 @@ if (!app.requestSingleInstanceLock()) app.exit(0)
 let wheel: BrowserWindow | null = null
 let editor: BrowserWindow | null = null
 let settingsWin: BrowserWindow | null = null
+let twitchWin: BrowserWindow | null = null
 let target: BrowserWindow | null = null
 let badge: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -50,12 +52,12 @@ function saveSettings(patch: Partial<Settings>) {
   else if ('launchAtLogin' in patch && app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.launchAtLogin, args: ['--hidden'] })
   if (['hold', 'holdAlt', 'holdDelay', 'badge'].some((k) => k in patch)) { configureHelper(); trayMenu() }
   if ('badge' in patch || 'badgePos' in patch) { dismissed.clear(); syncBadge() }
-  if ('theme' in patch) for (const w of [editor, settingsWin]) { w?.setBackgroundColor(theme(settings.theme).bg); w?.setTitleBarOverlay(bar()) }
+  if ('theme' in patch) for (const w of [editor, settingsWin, twitchWin]) { w?.setBackgroundColor(theme(settings.theme).bg); w?.setTitleBarOverlay(bar()) }
   if ('wheelScale' in patch && wheel) resizeWheel()
   sendSettings()
 }
 const bar = () => ({ color: '#00000000', symbolColor: theme(settings.theme).soft, height: 40 })
-const sendSettings = () => { for (const w of [wheel, editor, settingsWin, badge, target]) w?.webContents.send('settings', settingsView()) }
+const sendSettings = () => { for (const w of [wheel, editor, settingsWin, twitchWin, badge, target]) w?.webContents.send('settings', settingsView()) }
 
 // In the Store version Windows keeps the startup switch, and the person can also turn it off in Windows Settings. Windows' answer is the one shown.
 let startupBlocked = false
@@ -163,7 +165,7 @@ function rest(on: boolean) {
   resting = on
   clearTimeout(letGo)
   syncTarget()
-  for (const w of [editor, settingsWin]) w?.webContents.send('rest', on) // left open behind the game
+  for (const w of [editor, settingsWin, twitchWin]) w?.webContents.send('rest', on) // left open behind the game
   if (!on) { if (!wheel) createWheel(); return }
   engine.release()
   letGo = setTimeout(() => {
@@ -268,7 +270,7 @@ function hideWheel() {
 }
 
 function dismissWheel() {
-  if (!job && !settings.background && !editor?.isVisible() && !settingsWin) return quit()
+  if (!job && !settings.background && !editor?.isVisible() && !settingsWin && !twitchWin) return quit()
   hideWheel()
 }
 
@@ -348,7 +350,7 @@ function badgeArea() {
 }
 function syncBadge() {
   if (quitting) return // the windows are closing one after another
-  const busy = wheel?.isVisible() || editor?.isVisible() || settingsWin?.isVisible()
+  const busy = wheel?.isVisible() || editor?.isVisible() || settingsWin?.isVisible() || twitchWin?.isVisible()
   const a = settings.badge && view && !view.covered && !busy && !dismissed.has(viewKey(view)) ? badgeArea() : null
   if (!a || a.width < 160 || a.height < 90) { badge?.hide(); return }
   if (!badge) createBadge()
@@ -407,7 +409,7 @@ async function openEditor(tool: string, files: FileInfo[], preset?: any, held?: 
   editor.once('ready-to-show', () => { if (editor) front(editor); syncBadge() })
   editor.on('closed', () => {
     editor = null; editorInit = null; syncBadge()
-    if (!job && !quitting && !settings.background && !wheel?.isVisible()) quit()
+    if (!job && !quitting && !settings.background && !wheel?.isVisible() && !twitchWin) quit()
   })
 }
 
@@ -425,6 +427,44 @@ function openSettings(room?: string) {
   settingsWin.loadURL('novi://app/settings.html' + (room ? '#' + room : ''))
   settingsWin.once('ready-to-show', () => settingsWin?.show())
   settingsWin.on('closed', () => { settingsWin = null; syncBadge() })
+}
+
+// ---------------------------------------------------------------- Twitch emotes and badges
+
+type Given = { files: FileInfo[]; errors: { name: string; message: string }[] }
+let twitchFiles: Given = { files: [], errors: [] }
+async function pictures(paths: string[]): Promise<Given> {
+  const r: Given = { files: [], errors: [] }
+  for (const p of [...new Set(paths)]) {
+    try { if (kindOf(p) === 'video') throw new Error('This is a video. Turn it into a GIF first with GIF on the wheel.'); r.files.push(await probe(p)) } catch (e: any) { r.errors.push({ name: path.basename(p), message: e.message }) }
+  }
+  return r
+}
+async function openTwitch(paths: string[]) {
+  const given = await pictures(paths)
+  hideWheel()
+  if (twitchWin) { twitchWin.webContents.send('twitch-files', given); front(twitchWin); return }
+  twitchFiles = given
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, width = Math.min(980, area.width - 40), height = Math.min(700, area.height - 40)
+  const w = twitchWin = new BrowserWindow({
+    width, height, x: Math.round(area.x + (area.width - width) / 2), y: Math.round(area.y + (area.height - height) / 2), minWidth: 640, minHeight: 480, show: false,
+    backgroundColor: theme(settings.theme).bg, title: 'NOVI, Twitch', icon: iconPath(), titleBarStyle: 'hidden', titleBarOverlay: bar(), webPreferences: web,
+  })
+  harden(w)
+  w.loadURL('novi://app/twitch.html')
+  w.once('ready-to-show', () => { if (twitchWin) front(twitchWin); syncBadge() })
+  w.on('closed', () => {
+    twitchWin = null; stopTwitch(); syncBadge()
+    if (!job && !quitting && !settings.background && !wheel?.isVisible() && !editor && !settingsWin) quit()
+  })
+}
+const stopTwitch = () => { for (const [k, id] of slots) if (k.startsWith('twitch')) engine.cancel(id) }
+async function saveTwitch(items: TwitchItem[], how: 'zip' | 'dir') {
+  const home = settings.destDir || app.getPath('downloads')
+  let to: { zip?: string; dir?: string }
+  if (how === 'zip') { const r = await dialog.showSaveDialog(twitchWin!, { title: t('Download ZIP'), defaultPath: path.join(home, 'NOVI Twitch.zip'), filters: [{ name: 'ZIP', extensions: ['zip'] }] }); if (r.canceled || !r.filePath) return null; to = { zip: r.filePath } }
+  else { const r = await dialog.showOpenDialog(twitchWin!, { title: t('Save as a folder'), defaultPath: home, properties: ['openDirectory', 'createDirectory'] }); if (!r.filePaths[0]) return null; to = { dir: r.filePaths[0] } }
+  return engine.call<string>('twitchSave', { items, to }).result
 }
 
 const iconPath = () => path.join(__dirname, 'icon.ico')
@@ -552,6 +592,7 @@ function notify(r: JobResult) {
 
 // ---------------------------------------------------------------- ipc
 
+const slots = new Map<string, number>()
 function wire() {
   const h = (name: string, fn: (e: Electron.IpcMainInvokeEvent, ...a: any[]) => any) => ipcMain.handle(name, fn)
   const from = (e: Electron.IpcMainInvokeEvent) => BrowserWindow.fromWebContents(e.sender) ?? undefined
@@ -565,6 +606,12 @@ function wire() {
   })
   h('open-tool', async (_e, tool, files, preset, held) => { try { await openEditor(tool, files, preset, held) } catch (e) { await showWheel('cursor'); throw e } })
   h('open-settings', () => openSettings())
+  h('open-twitch', (_e, paths: string[]) => openTwitch(paths))
+  h('twitch-init', () => { const g = twitchFiles; twitchFiles = { files: [], errors: [] }; return { ...g, settings: settingsView() } })
+  h('twitch-add', (_e, paths: string[]) => pictures(paths))
+  h('twitch-pick', async (e) => { const r = await dialog.showOpenDialog(from(e)!, { title: t('Add pictures or GIFs'), properties: ['openFile', 'multiSelections'], filters: [{ name: t('Images'), extensions: IMAGE_EXTS }] }); return r.canceled ? null : pictures(r.filePaths) })
+  h('twitch-save', (_e, items: TwitchItem[], how) => saveTwitch(items, how))
+  h('twitch-stop', () => stopTwitch())
   h('editor-init', () => editorInit && { ...editorInit, settings: settingsView() })
   h('editor-close', () => { const back = editorInit && !editorInit.held; editor?.destroy(); if (back) showWheel('center') })
   h('settings-get', settingsView)
@@ -583,15 +630,15 @@ function wire() {
   h('save-as', async (e, defaultPath: string) => { const r = await dialog.showSaveDialog(from(e)!, { title: t('Save as'), defaultPath, filters: [{ name: path.extname(defaultPath).slice(1).toUpperCase(), extensions: [path.extname(defaultPath).slice(1)] }] }); return r.canceled ? null : r.filePath })
 
   // Previews and inspection. A newer call with the same slot cancels the one before it.
-  const slots = new Map<string, number>()
   h('engine', async (e, name: string, args: any, slot?: string) => {
-    if (!['meta', 'previewImage', 'previewBg', 'estimateImage', 'estimateVideo', 'previewGif', 'filmstrip', 'proxy'].includes(name)) throw new Error('Unknown call')
+    if (!['meta', 'previewImage', 'previewBg', 'estimateImage', 'estimateVideo', 'previewGif', 'filmstrip', 'proxy', 'twitch'].includes(name)) throw new Error('Unknown call')
     if (slot && slots.has(slot)) engine.cancel(slots.get(slot)!)
     const c = engine.call(name, args, (f) => { if (!e.sender.isDestroyed()) e.sender.send('engine-progress', slot, f) })
     if (slot) slots.set(slot, c.id)
     try {
       const v = await c.result
       if (name === 'previewImage' || name === 'previewBg' || name === 'proxy') return { url: mediaUrl(v) }
+      if (name === 'twitch') return { ...v, files: v.files.map((f: any) => ({ ...f, url: mediaUrl(f.path) })) }
       if (v?.preview) return { ...v, preview: mediaUrl(v.preview) }
       return v
     } catch (err) { if (err instanceof engine.CancelledError) return null; throw err }
@@ -696,7 +743,7 @@ app.whenReady().then(async () => {
   loadSettings(); if (process.windowsStore) void storeStartup('get')
   session.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(false))
   serve(); wire(); createTray(); createWheel(); startHelper(); syncTarget(); bindShortcut()
-  startUpdates({ changed: onUpdate, auto: () => settings.updates && !resting, busy: () => !!(job || editor) })
+  startUpdates({ changed: onUpdate, auto: () => settings.updates && !resting, busy: () => !!(job || editor || twitchWin) })
   const updated = process.argv.includes('--updated') // the updater opened NOVI again
   if (updated) say(t(`I’m NOVI ${app.getVersion()} now!`), t('All fresh, and your settings are right where you left them.'))
   const files = argFiles(process.argv)

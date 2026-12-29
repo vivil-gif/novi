@@ -199,6 +199,20 @@ const AR: Record<string, Say> = {
   'Say cheeeese!': 'قول تشيييز!',
   'Zoooom! Or slooow…': 'طيااارة! أو بطيييء…',
 
+  // ---- Twitch
+  'TWITCH': 'تويتش', 'Make emotes and badges for Twitch': 'سوّ إيموتات وشارات لتويتش', 'Make it into Twitch emotes or badges': 'حوّلها إلى إيموت أو شارة لتويتش', 'Make all {} into Twitch emotes or badges': 'حوّلها كلها ({}) إلى إيموتات أو شارات لتويتش',
+  'What are we making?': 'وش بنسوّي؟', 'Emote': 'إيموت', 'Badge': 'شارة', 'Emotes': 'الإيموتات', 'Badges': 'الشارات',
+  'The little pictures people send in chat. Still or moving.': 'الصور الصغيرة اللي يرسلها الناس في الشات. ثابتة أو متحركة.', 'The tiny picture beside a subscriber’s name. Always still.': 'الصورة الصغنونة جنب اسم المشترك. دايمًا ثابتة.',
+  'Add pictures or GIFs': 'أضف صور أو GIF', 'Add pictures': 'أضف صور', 'Click to choose, or drop them here. As many as you like.': 'اضغط واختر، أو أفلتها هنا. قد ما تبي!', 'Add more': 'أضف المزيد', 'Remove': 'إزالة',
+  'hello!': 'هلا!', 'Getting it ready…': 'لحظة أجهّزها…', 'Moving GIF': 'GIF متحرك', '{} frames': (n) => (+n % 100 >= 3 && +n % 100 <= 10 ? `${n} لقطات` : `${n} لقطة`),
+  'Name': 'الاسم', 'In the square': 'داخل المربع', 'Whole picture': 'الصورة كاملة', 'Fill it': 'املأ المربع', 'Remove the background': 'أزل الخلفية', 'Which moment?': 'أي لحظة؟',
+  'Twitch only takes still badges, so pick the best moment of your GIF.': 'تويتش ما يقبل إلا شارات ثابتة، فاختر أحلى لحظة من الـ GIF.', 'Use these for all of them': 'طبّقها على الكل',
+  'Twitch asks for a see-through background. Turn on Remove the background above.': 'تويتش يطلب خلفية شفافة. شغّل «أزل الخلفية» فوق.', 'Twitch asks for a see-through background, and this GIF has none.': 'تويتش يطلب خلفية شفافة، وهذا الـ GIF ما فيه.',
+  'Twitch allows 60 frames. I kept {} of {}, and the speed stays the same.': 'تويتش يسمح بـ 60 لقطة. خلّيت {} من {}، والسرعة مثل ما هي.', 'This picture is smaller than {} px, so the biggest size may look soft.': 'هذه الصورة أصغر من {} بكسل، فممكن يطلع أكبر مقاس ناعم شوي.',
+  'Convert': 'حوّل', 'Convert all {}': 'حوّل الكل ({})', 'Ready for Twitch!': 'جاهزة لتويتش!', 'Every picture in all three sizes, sorted into one folder.': 'كل صورة بمقاساتها الثلاثة، مرتبة في مجلد واحد.',
+  'Add or change': 'أضف أو عدّل', 'Save as a folder': 'احفظها كمجلد', 'Download ZIP': 'نزّل ملف ZIP', 'Show it': 'ورّني',
+  'This animation is too busy for Twitch. A shorter one will fit.': 'هذه الحركة كثيرة على تويتش. وحدة أقصر بتناسبه.', 'There is nothing to save yet.': 'ما فيه شيء ينحفظ للحين.', 'This is a video. Turn it into a GIF first with GIF on the wheel.': 'هذا فيديو. حوّله إلى GIF أول من خيار GIF في العجلة.',
+
   // ---- editors
   'image': 'الصورة', 'video': 'الفيديو', '{} images': IMAGES, '{} videos': VIDEOS,
   'Save edited {}': (x) => `حفظ ${t(x)} بعد التعديل`, 'Resize {}': (x) => `تغيير حجم ${t(x)}`, 'Crop {}': (x) => `قص ${t(x)}`, 'Compress {}': (x) => `ضغط ${t(x)}`, 'Convert {} to {}': (x, f) => `تحويل ${t(x)} إلى ${iso(f)}`, 'Clean {}': (x) => `تنظيف ${t(x)}`, 'Redact {}': (x) => `طمس في ${t(x)}`, 'Save annotated {}': (x) => `حفظ ${t(x)} مع الرسم`, 'Cut out {}': (x) => `إزالة الخلفية من ${t(x)}`, 'Save {}': (x) => `حفظ ${t(x)}`, 'Change speed of {}': (x) => `تغيير سرعة ${t(x)}`, 'Save metadata': 'حفظ البيانات', 'Trim video': 'اقتطاع الفيديو', 'Save this frame': 'حفظ هذه اللقطة',

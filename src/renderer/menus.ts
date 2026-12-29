@@ -3,13 +3,13 @@ import {
   Maximize2, Minimize2, MousePointerClick, PenLine, Power, RotateCcw, RotateCw, Scissors, Settings2, SlidersHorizontal, Tag, Undo2, VolumeX, RefreshCw, Repeat2, SquarePen,
   type LucideIcon,
 } from 'lucide-react'
-import { Bars, Corners, Hd, Picture, PlaySolid } from './icons'
+import { Bars, Corners, Emote, Hd, Picture, PlaySolid } from './icons'
 import type { FileInfo, Output } from '../shared/types'
 import { ALPHA_FORMATS, IMAGE_FORMATS, VIDEO_FORMATS, canCopy } from '../shared/formats'
 
 export type Act =
   | { do: 'menu'; id: MenuId } | { do: 'tool'; tool: string; preset?: any } | { do: 'run'; op: string; params: any }
-  | { do: 'only'; kind: 'image' | 'video' } | { do: 'pick' | 'selection' | 'settings' | 'hide' | 'open' | 'reveal' | 'undo' | 'continue' | 'home' }
+  | { do: 'only'; kind: 'image' | 'video' } | { do: 'pick' | 'selection' | 'settings' | 'hide' | 'open' | 'reveal' | 'undo' | 'continue' | 'home' | 'twitch' }
 export interface Item { label: string; icon?: LucideIcon; hint: string; act: Act; off?: boolean }
 export type MenuId = 'home' | 'image' | 'video' | 'mixed' | 'imageConvert' | 'videoConvert' | 'extract' | 'speed' | 'rotate' | 'done'
 export type Result = Output & { info: FileInfo | null }
@@ -25,6 +25,7 @@ export function menu(id: MenuId, files: FileInfo[], quality: number, results: Re
     case 'home': return [
       { label: 'OPEN FILES', icon: FilePlus2, hint: 'Pick images or videos', act: { do: 'pick' } },
       { label: 'SELECTED', icon: MousePointerClick, hint: 'Use the files selected in File Explorer', act: { do: 'selection' } },
+      { label: 'TWITCH', icon: Emote, hint: 'Make emotes and badges for Twitch', act: { do: 'twitch' } },
       { label: 'HIDE', icon: Power, hint: 'Keep NOVI in the tray', act: { do: 'hide' } },
       { label: 'SETTINGS', icon: Settings2, hint: 'Shortcut, drop target, where results go', act: { do: 'settings' } },
     ]
@@ -39,6 +40,7 @@ export function menu(id: MenuId, files: FileInfo[], quality: number, results: Re
       { label: 'CROP', icon: Crop, hint: 'Keep only part of the picture', act: tool('crop') },
       { label: 'RESIZE', icon: Maximize2, hint: 'Change the pixel size', act: tool('resize') },
       { label: 'REDACT', icon: EyeOff, hint: 'Hide private details for good', act: tool('redact') },
+      { label: 'TWITCH', icon: Emote, hint: `Make ${all} into Twitch emotes or badges`, act: { do: 'twitch' } },
     ]
     case 'video': {
       const silent = files.every((f) => !f.acodec)

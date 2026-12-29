@@ -14,10 +14,10 @@ const jobs = {
   ui: async () => {
     await build({
       bundle: true, minify: true, target: 'chrome130', format: 'esm', jsx: 'automatic', logLevel: 'warning', outdir: 'dist/ui',
-      entryPoints: { wheel: 'src/renderer/wheel.tsx', editor: 'src/renderer/editor.tsx', settings: 'src/renderer/settings.tsx', target: 'src/renderer/target.ts', badge: 'src/renderer/badge.ts' },
+      entryPoints: { wheel: 'src/renderer/wheel.tsx', editor: 'src/renderer/editor.tsx', settings: 'src/renderer/settings.tsx', twitch: 'src/renderer/twitch.tsx', target: 'src/renderer/target.ts', badge: 'src/renderer/badge.ts' },
       loader: { '.woff2': 'file' }, define: { 'process.env.NODE_ENV': '"production"' },
     })
-    for (const n of ['wheel', 'editor', 'settings', 'target', 'badge']) cpSync(`src/renderer/${n}.html`, `dist/ui/${n}.html`)
+    for (const n of ['wheel', 'editor', 'settings', 'twitch', 'target', 'badge']) cpSync(`src/renderer/${n}.html`, `dist/ui/${n}.html`)
     for (const f of ['logo', 'logo-small']) cpSync(`build/${f}.png`, `dist/ui/${f}.png`)
     cpSync('build/world', 'dist/ui/world', { recursive: true })
   },

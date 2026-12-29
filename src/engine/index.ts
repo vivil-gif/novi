@@ -6,6 +6,7 @@ import { kindOf } from '../shared/formats'
 import { Cancelled, UserError, explain, type Ctx } from './util'
 import { combinePdf, previewBg, previewCompress, previewImage, probeImage, readMeta, runImage } from './image'
 import { estimateVideo, filmstrip, previewGif, probeVideo, proxy, runVideo } from './video'
+import { makeTwitch, saveTwitch } from './twitch'
 
 export async function probeFile(p: string): Promise<FileInfo> {
   const st = await fs.stat(p)
@@ -63,6 +64,8 @@ const CALLS: Record<string, (a: any, ctx: Ctx) => Promise<any>> = {
   estimateVideo: (a, ctx) => estimateVideo(a.path, a.params, ctx),
   previewGif: (a, ctx) => previewGif(a.path, a.params, ctx),
   filmstrip: (a) => filmstrip(a.path, a.count),
+  twitch: (a, ctx) => makeTwitch(a.path, a.look, ctx),
+  twitchSave: (a, ctx) => saveTwitch(a.items, a.to, ctx),
   proxy: (a, ctx) => proxy(a.path, ctx),
 }
 

@@ -111,6 +111,7 @@ function App() {
         case 'tool': await novi.openTool(a.tool, list, a.preset, held); break
         case 'run': await novi.run({ op: a.op, files: list.map((f) => f.path), params: a.params, dest: {} }); break
         case 'only': { const f = list.filter((x) => x.kind === a.kind); setFiles(f); go(rootMenu(f)); break }
+        case 'twitch': await novi.openTwitch(list.map((f) => f.path)); break
         case 'pick': await novi.pickFiles(); break
         case 'selection': await novi.useSelection(); break
         case 'settings': await novi.openSettings(); await novi.hideWheel(); break
@@ -181,7 +182,7 @@ function App() {
     if (!it || it.off) { drop(); novi.send('hold-done'); return }
     setHolding(false); setOn(null)
     quick.current = it.act.do === 'run'
-    if (it.act.do === 'tool') { setGone(true); novi.send('hold-done') } else if (quick.current) { setGone(true); novi.send('hold-work') } else novi.send('hold-keep')
+    if (it.act.do === 'tool' || it.act.do === 'twitch') { setGone(true); novi.send('hold-done') } else if (quick.current) { setGone(true); novi.send('hold-work') } else novi.send('hold-keep')
     act(it.act, files, true)
   }
   useEffect(() => {
