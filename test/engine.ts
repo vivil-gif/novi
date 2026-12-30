@@ -98,6 +98,16 @@ async function images() {
     ok(Math.abs(raw[0] - want[0]) > 4, 'the fixture is not really P3'); like([...(await toSrgb(raw, 64, 64, icc)).subarray(0, 3)], want, 2)
   })
   await t('animated gif keeps frames as webp', async () => { const r = await job('convert', gif, { format: 'webp', quality: 80 }); eq((await sharp(r.path).metadata()).pages, 10) })
+  await t('cropping a moving picture keeps it moving', async () => { // every frame, its own time, the looping, and the right part of each
+    const w = 60, h = 40, n = 6, delay = [40, 80, 120, 200, 50, 60], roll = Buffer.alloc(w * h * n * 4)
+    for (let f = 0; f < n; f++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (x >= 10) roll.set([x < 30 ? 40 * f : 0, y < 20 ? 200 : 0, x < 30 ? 0 : 255, 255], ((f * h + y) * w + x) * 4) // clear at the left
+    for (const kind of ['gif', 'webp'] as const) {
+      const p = path.join(S, 'moves.' + kind), s = sharp(roll, { raw: { width: w, height: h * n, channels: 4, pageHeight: h } as any }); await (kind === 'gif' ? s.gif({ delay, loop: 3 }) : s.webp({ delay, loop: 3, lossless: true })).toFile(p)
+      const r = await job('crop', p, { rect: { x: 0, y: 0.25, w: 0.75, h: 0.5 } }), m = await sharp(r.path, { animated: true }).metadata(); eq([m.format, m.pages, m.width, m.pageHeight, m.delay, m.loop], [kind, n, 45, 20, delay, 3], kind)
+      const { data, info } = await sharp(r.path, { animated: true }).ensureAlpha().raw().toBuffer({ resolveWithObject: true }), at = (f: number, x: number, y: number) => [...data.subarray(((f * 20 + y) * 45 + x) * info.channels, ((f * 20 + y) * 45 + x) * info.channels + 4)]
+      for (let f = 0; f < n; f++) { eq(at(f, 3, 5)[3], 0, `${kind} ${f} clear`); for (const [x, y, want] of [[20, 3, [40 * f, 200, 0]], [20, 17, [40 * f, 0, 0]], [40, 3, [0, 200, 255]]] as const) at(f, x, y).slice(0, 3).forEach((v, i) => near(v, want[i], 12)) }
+    }
+  })
   await t('animated gif resize keeps frames', async () => { const r = await job('resize', gif, { mode: 'percent', percent: 50 }); const m = await sharp(r.path).metadata(); eq([m.pages, m.width, m.pageHeight ?? m.height], [10, 160, 120]) })
   await t('combine to one pdf', async () => { const r = await job('convert', [jpg, png, rot], { format: 'pdf', combine: true, quality: 85 }); const { PDFDocument } = require('pdf-lib'); eq((await PDFDocument.load(await fs.readFile(r.path))).getPageCount(), 3) })
   await t('edit changes pixels as asked', async () => {

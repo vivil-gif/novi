@@ -11,6 +11,7 @@ import { subjectMask } from './cutout'
 
 sharp.cache(false) // batches of large photos should not accumulate in memory
 const LIMIT = 400e6
+const ROLL = 2e9 // pixels in all frames of a moving picture together
 
 export function sniff(b: Buffer): string | null {
   const s = (a: number, e: number) => b.toString('latin1', a, e)
@@ -63,7 +64,7 @@ export async function load(file: string): Promise<Source> {
     path: file, format, hasAlpha, pages: format === 'tiff' ? 1 : m.pages ?? 1,
     width: swap ? h : m.width, height: swap ? m.width : h,
     open: (animated) => {
-      const s = sharp(input, { ...opts, animated: !!animated && (m.pages ?? 1) > 1 })
+      const s = sharp(input, animated && (m.pages ?? 1) > 1 ? { ...opts, animated: true, limitInputPixels: ROLL } : opts)
       return animated && (m.pages ?? 1) > 1 ? s : hasAlpha ? s.autoOrient() : s.autoOrient().removeAlpha()
     },
   }
@@ -216,9 +217,9 @@ export function cropRect(w: number, h: number, p: { rect: Rect; ratio?: number |
 }
 
 const crop: Op = async (src, p, dest, ctx) => {
-  noteFrames(src, '', ctx)
-  const r = cropRect(src.width, src.height, p)
-  const out = await encode(src.open().extract(r), { format: src.format, quality: 92 }, src.hasAlpha, ctx)
+  noteFrames(src, src.format, ctx)
+  const r = cropRect(src.width, src.height, p), a = anim(src, src.format)
+  const out = await encode(src.open(a).extract(r), { format: src.format, quality: 92, animated: a }, src.hasAlpha, ctx)
   return save(src, dest, 'cropped', src.format, out, true, ctx)
 }
 
