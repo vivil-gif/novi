@@ -25,7 +25,7 @@ export function menu(id: MenuId, files: FileInfo[], quality: number, results: Re
     case 'home': return [
       { label: 'OPEN FILES', icon: FilePlus2, hint: 'Pick images or videos', act: { do: 'pick' } },
       { label: 'SELECTED', icon: MousePointerClick, hint: 'Use the files selected in File Explorer', act: { do: 'selection' } },
-      { label: 'TWITCH', icon: Emote, hint: 'Make emotes and badges for Twitch', act: { do: 'twitch' } },
+      { label: 'STUDIO', icon: Emote, hint: 'Make emotes and badges', act: { do: 'twitch' } },
       { label: 'HIDE', icon: Power, hint: 'Keep NOVI in the tray', act: { do: 'hide' } },
       { label: 'SETTINGS', icon: Settings2, hint: 'Shortcut, drop target, where results go', act: { do: 'settings' } },
     ]
@@ -40,7 +40,7 @@ export function menu(id: MenuId, files: FileInfo[], quality: number, results: Re
       { label: 'CROP', icon: Crop, hint: 'Keep only part of the picture', act: tool('crop') },
       { label: 'RESIZE', icon: Maximize2, hint: 'Change the pixel size', act: tool('resize') },
       { label: 'REDACT', icon: EyeOff, hint: 'Hide private details for good', act: tool('redact') },
-      { label: 'TWITCH', icon: Emote, hint: `Make ${all} into Twitch emotes or badges`, act: { do: 'twitch' } },
+      { label: 'STUDIO', icon: Emote, hint: `Make ${all} into emotes or badges`, act: { do: 'twitch' } },
     ]
     case 'video': {
       const silent = files.every((f) => !f.acodec)
@@ -86,7 +86,7 @@ export function menu(id: MenuId, files: FileInfo[], quality: number, results: Re
       const say: Record<string, string> = { mp4: 'Plays everywhere (H.264)', mov: 'For Apple editors (H.264)', mkv: 'Holds nearly anything', webm: 'For the web (VP9). Takes longer.', avi: 'For old players (MPEG-4). Larger files.', gif: 'A silent loop, 640 px wide, 15 frames a second' }
       return VIDEO_FORMATS.map((f) => ({
         label: f.toUpperCase(), icon: FORMAT_ICONS[f],
-        hint: files.every((x) => canCopy(f, x.vcodec, x.acodec)) ? `Instant, with no quality loss: the video is only repackaged` : say[f],
+        hint: files.every((x) => canCopy(f, x.vcodec, x.acodecs)) ? `Instant, with no quality loss: the video is only repackaged` : say[f],
         act: run('convert', { format: f, quality }),
       }))
     }

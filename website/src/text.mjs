@@ -2,7 +2,7 @@
 // {words} get little stars around them.
 export const en = {
   // One line for each tool, in the order of the lists in build.mjs.
-  picsD: ["Cuts out your subject. Poof, see-through PNG!","Put something pretty behind it","Makes the file tiny, and shows you the size first","Play with light, color and sharpness","Keep the good part, bye to the rest","Bigger or smaller, you’re the boss","Draw, point and scribble all over it","Hide your secrets for good","See what the file says about you, then change it or wipe it","Make emotes and badges in every size Twitch wants"],
+  picsD: ["Cuts out your subject. Poof, see-through PNG!","Put something pretty behind it","Makes the file tiny, and shows you the size first","Play with light, color and sharpness","Keep the good part, bye to the rest","Bigger or smaller, you’re the boss","Draw, point and scribble all over it","Hide your secrets for good","See what the file says about you, then change it or wipe it","Make emotes and badges in every size you need"],
   vidsD: ["Keep just the good bit","Turn your favorite bit into a GIF that loops and loops","Squish the file smaller","Slooow mo or zoooom","Grab a frame or just the sound","Shhh! The picture stays exactly the same","Turn it or flip it","Keep only part of the frame","Change the resolution","Play with light, color and sharpness","Text and shapes, right when you want them","Title, dates and place. Change them or wipe them"],
   // The support page. The chat's own words are in `chat`.
   sNav: 'Support', sTitle: 'Support: NOVI', sDesc: 'Chat with the person who makes NOVI.', sH: 'Need a hand?', sP: 'Write to me here! If I’m away, your message waits for me and my answer comes to your email.', sP0: 'Write to me and I’ll answer by email!', sMail: 'You can also write to',
@@ -51,7 +51,7 @@ export const en = {
 }
 export const ar = {
   // One line for each tool, in the order of the lists in build.mjs.
-  picsD: ["تقص لك العنصر وبوووف، PNG بخلفية شفافة!","حط وراها شي حلو","تصغّر الملف وتوريك حجمه أول","العب بالإضاءة والألوان والحدة","خلي الحلو وباي للباقي","كبّرها أو صغّرها، أنت المدير","ارسم وأشّر وشخبط على راحتك","خبّي أسرارك للأبد","شوف وش يقول الملف عنك، وغيّره أو امسحه","سوّ إيموتات وشارات بكل مقاسات تويتش"],
+  picsD: ["تقص لك العنصر وبوووف، PNG بخلفية شفافة!","حط وراها شي حلو","تصغّر الملف وتوريك حجمه أول","العب بالإضاءة والألوان والحدة","خلي الحلو وباي للباقي","كبّرها أو صغّرها، أنت المدير","ارسم وأشّر وشخبط على راحتك","خبّي أسرارك للأبد","شوف وش يقول الملف عنك، وغيّره أو امسحه","سوّ إيموتات وشارات بكل المقاسات اللي تحتاجها"],
   vidsD: ["خلي المقطع الحلو بس","حوّل أحلى جزء إلى GIF يلف ويلف","اضغط الملف وصغّره","بطيييء أو طيااارة","خذ لقطة أو الصوت لحاله","ششش! والصورة تبقى زي ما هي","لفه أو اقلبه","خلي جزء من الصورة بس","غيّر الدقة","العب بالإضاءة والألوان والحدة","كلام وأشكال بالوقت اللي تباه","العنوان والتاريخ والمكان، غيّرها أو امسحها"],
   sNav: 'المساعدة', sTitle: 'المساعدة: NOVI', sDesc: 'سولف مع اللي سوّى نوفي.', sH: 'محتاج مساعدة؟', sP: 'اكتب لي هنا! ولو ما كنت موجود، رسالتك تنتظرني وردي يوصلك على إيميلك.', sP0: 'اكتب لي وبرد عليك بالإيميل!', sMail: 'وتقدر تكتب لي بعد على',
   chat: { label: 'محادثة مع نوفي', name: 'اسمك (لو تحب)', email: 'إيميلك', emailWhy: 'ردي يوصلك عليه بعد، فتقدر تقفل الصفحة.', text: 'وش عندك؟', send: 'أرسل', write: 'اكتب رسالة', to: 'الردود توصل بعد على', change: 'غيّره', save: 'احفظ', leave: 'اطلع من المحادثة', privacy: 'وش يصير برسالتي؟', noJs: 'المحادثة تحتاج JavaScript. تقدر ترسل إيميل بدالها.',

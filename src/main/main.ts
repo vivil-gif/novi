@@ -1,11 +1,12 @@
 import { app, BrowserWindow, Menu, Notification, Tray, dialog, globalShortcut, ipcMain, nativeImage, protocol, screen, session, shell } from 'electron'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { promises as fs, createReadStream, readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, existsSync } from 'node:fs'
+import { promises as fs, createReadStream, readdirSync, rmSync, existsSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import os from 'node:os'
 import * as engine from './engine'
+import { loadStore, saveStore } from './store'
 import { startUpdates, updates, updateState } from './update'
 import { DEFAULT_SETTINGS, type FileInfo, type JobRequest, type JobResult, type Settings, type UpdateState } from '../shared/types'
 import type { TwitchItem } from '../shared/twitch'
@@ -38,13 +39,12 @@ let quitting = false
 
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json')
 let settings: Settings = DEFAULT_SETTINGS
-const loadSettings = () => { try { settings = { ...DEFAULT_SETTINGS, ...JSON.parse(readFileSync(settingsFile(), 'utf8')) } } catch { settings = { ...DEFAULT_SETTINGS } } setLang(settings.language) }
+const loadSettings = () => { settings = { ...DEFAULT_SETTINGS, ...loadStore(settingsFile()) }; setLang(settings.language) }
 let shortcutError = ''
 
 function saveSettings(patch: Partial<Settings>) {
   settings = { ...settings, ...patch }
-  mkdirSync(path.dirname(settingsFile()), { recursive: true })
-  writeFileSync(settingsFile(), JSON.stringify(settings, null, 2))
+  saveStore(settingsFile(), settings)
   if ('language' in patch) { setLang(settings.language); trayMenu() }
   if ('shortcut' in patch || 'shortcutOn' in patch) bindShortcut()
   if ('dropTarget' in patch) syncTarget()
@@ -96,6 +96,7 @@ function pickShortcut(keys: string) {
 async function onShortcut() {
   if (Date.now() < heldUntil) return
   const files = (await selection()).filter(kindOf)
+  if (!files.length) await folderFound()
   if (!files.length && view?.path) { // the file open in the viewer in front
     files.push(view.path)
     if (view.covered) { tell('clear'); await new Promise((r) => setTimeout(r, 250)) }
@@ -133,12 +134,13 @@ function startHelper() {
       else if (m.scroll) { if (hold) wheel?.webContents.send('hold-scroll', m.scroll) }
       else if (m.release) { pressed = false; if (hold) { followPointer(); stopHold(); wheel?.webContents.send('hold-release', m.dragged) } }
       else if (m.cancel) { pressed = false; if (hold) { stopHold(); wheel?.webContents.send('hold-cancel') } }
-      else if ('view' in m) { view = m.view; syncBadge() }
+      else if ('view' in m) onView(m.view)
+      else if (m.viewer) { if (settings.badge && !badge && !quitting) createBadge() }
     }
   })
   p.stdin!.on('error', () => {})
   p.on('error', () => { helper = null })
-  p.on('exit', () => { helper = null; view = null; pressed = false; rest(false); syncBadge(); if (hold) { stopHold(); wheel?.hide() } if (!quitting) setTimeout(startHelper, 5000) })
+  p.on('exit', () => { helper = null; onView(null); pressed = false; rest(false); syncBadge(); if (hold) { stopHold(); wheel?.hide() } if (!quitting) setTimeout(startHelper, 5000) })
 }
 
 const tell = (line: string) => { if (helper?.stdin?.writable) helper.stdin.write(line + '\n') }
@@ -340,10 +342,18 @@ async function onHold(paths: string[], at: { x: number; y: number }) {
 
 // ---------------------------------------------------------------- logo beside open pictures and videos
 
-interface View { id: number; kind: 'image' | 'video'; app: string; name: string; path: string | null; covered?: boolean; l: number; t: number; r: number; b: number }
+interface View { id: number; kind: 'image' | 'video'; app: string; name: string; path: string | null; looking?: boolean; covered?: boolean; l: number; t: number; r: number; b: number }
 let view: View | null = null
 const dismissed = new Set<string>()
 const viewKey = (v: View) => settings.badgeAgain === 'restart' ? 'all' : settings.badgeAgain === 'window' ? `w${v.id}` : `${v.id}|${v.path ?? v.name}`
+/** The logo appears as soon as the name is known; the folder may follow a moment later. */
+let finders: (() => void)[] = []
+function onView(v: View | null) {
+  if (v && view && v.id === view.id && !view.path && v.path && (view.looking || v.name.startsWith(view.name)) && dismissed.has(viewKey(view))) dismissed.add(viewKey(v)) // still the file whose logo was hidden
+  view = v; syncBadge()
+  if (!v?.looking) { finders.forEach((f) => f()); finders = [] }
+}
+const folderFound = () => new Promise<void>((res) => { if (!view?.looking) return res(); finders.push(res); setTimeout(res, 1500) })
 const BADGE = 58
 // Room taken by each program's own title bar and controls, so the logo never sits on a button.
 const INSETS: Record<string, [top: number, bottom: number]> = { photos: [92, 62], 'microsoft.media.player': [56, 132], 'video.ui': [56, 132], vlc: [64, 96], wmplayer: [72, 88] }
@@ -372,10 +382,14 @@ function syncBadge() {
   if (!badge) createBadge()
   badge!.setBounds({ x: Math.round(a.x + settings.badgePos.x * a.width), y: Math.round(a.y + settings.badgePos.y * a.height), width: BADGE, height: BADGE })
   badge!.webContents.send('about', view)
+  if (badge!.isVisible()) return // only the name or place changed
   badge!.showInactive()
   badge!.setAlwaysOnTop(true, 'screen-saver') // set after showing: Windows drops the flag from a window that cannot take focus
 }
+let clicked = false // a double click while the folder is still being looked up opens the wheel once
 async function onBadge() {
+  if (clicked) return
+  clicked = true; await folderFound(); clicked = false
   const v = view
   if (!v) return
   if (v.path) return openFiles([v.path], { at: 'cursor' })
@@ -408,11 +422,26 @@ function syncTarget() {
   placeTarget(); target!.showInactive()
 }
 
+let unsaved = false // the editor holds work that would be lost
+let asking: Promise<boolean> | null = null
+/** Asks before unsaved work in the editor is thrown away. Yes at once when there is none. */
+function mayLeave(): Promise<boolean> {
+  if (asking) return asking
+  if (!editor || !unsaved || job?.fromEditor) return Promise.resolve(true)
+  front(editor)
+  return asking = dialog.showMessageBox(editor, {
+    type: 'warning', title: 'NOVI', message: t('Leave without saving?'), detail: t('What you changed in the editor will be lost.'),
+    buttons: [t('Keep editing'), t('Leave without saving')], defaultId: 0, cancelId: 0, noLink: true,
+  }).then((r) => { if (r.response === 1) unsaved = false; return r.response === 1 }).finally(() => { asking = null })
+}
+
 let editorInit: { tool: string; files: FileInfo[]; preset?: any; held?: boolean } | null = null
 async function openEditor(tool: string, files: FileInfo[], preset?: any, held?: boolean) {
+  if (editor && unsaved) { hideWheel(); if (!(await mayLeave())) return }
   if (files.some((f) => !f.width)) files = await Promise.all(files.map((f) => probe(f.path))) // picked during a hold, before the details were in
   editorInit = { tool, files, preset, held }
   hideWheel()
+  unsaved = false
   if (editor) { editor.webContents.reload(); front(editor); return }
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   const width = Math.min(1180, area.width - 40), height = Math.min(850, area.height - 40)
@@ -423,8 +452,9 @@ async function openEditor(tool: string, files: FileInfo[], preset?: any, held?: 
   harden(editor)
   editor.loadURL('novi://app/editor.html')
   editor.once('ready-to-show', () => { if (editor) front(editor); syncBadge() })
+  editor.on('close', (e) => { if (quitting || !unsaved || job?.fromEditor) return; e.preventDefault(); void mayLeave().then((yes) => { if (yes) editor?.destroy() }) })
   editor.on('closed', () => {
-    editor = null; editorInit = null; syncBadge()
+    editor = null; unsaved = false; editorInit = null; syncBadge()
     if (!job && !quitting && !settings.background && !wheel?.isVisible() && !twitchWin) quit()
   })
 }
@@ -464,7 +494,7 @@ async function openTwitch(paths: string[]) {
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, width = Math.min(980, area.width - 40), height = Math.min(700, area.height - 40)
   const w = twitchWin = new BrowserWindow({
     width, height, x: Math.round(area.x + (area.width - width) / 2), y: Math.round(area.y + (area.height - height) / 2), minWidth: 640, minHeight: 480, show: false,
-    backgroundColor: theme(settings.theme).bg, title: 'NOVI, Twitch', icon: iconPath(), titleBarStyle: 'hidden', titleBarOverlay: bar(), webPreferences: web,
+    backgroundColor: theme(settings.theme).bg, title: 'NOVI, Studio', icon: iconPath(), titleBarStyle: 'hidden', titleBarOverlay: bar(), webPreferences: web,
   })
   harden(w)
   w.loadURL('novi://app/twitch.html')
@@ -478,7 +508,7 @@ const stopTwitch = () => { for (const [k, id] of slots) if (k.startsWith('twitch
 async function saveTwitch(items: TwitchItem[], how: 'zip' | 'dir') {
   const home = settings.destDir || app.getPath('downloads')
   let to: { zip?: string; dir?: string }
-  if (how === 'zip') { const r = await dialog.showSaveDialog(twitchWin!, { title: t('Download ZIP'), defaultPath: path.join(home, 'NOVI Twitch.zip'), filters: [{ name: 'ZIP', extensions: ['zip'] }] }); if (r.canceled || !r.filePath) return null; to = { zip: r.filePath } }
+  if (how === 'zip') { const r = await dialog.showSaveDialog(twitchWin!, { title: t('Download ZIP'), defaultPath: path.join(home, 'NOVI Studio.zip'), filters: [{ name: 'ZIP', extensions: ['zip'] }] }); if (r.canceled || !r.filePath) return null; to = { zip: r.filePath } }
   else { const r = await dialog.showOpenDialog(twitchWin!, { title: t('Save as a folder'), defaultPath: home, properties: ['openDirectory', 'createDirectory'] }); if (!r.filePaths[0]) return null; to = { dir: r.filePaths[0] } }
   return engine.call<string>('twitchSave', { items, to }).result
 }
@@ -507,7 +537,7 @@ function trayMenu() {
   ]))
 }
 
-function quit() { quitting = true; app.quit() }
+async function quit() { if (!(await mayLeave())) return; quitting = true; app.quit() }
 
 // ---------------------------------------------------------------- files
 
@@ -629,7 +659,7 @@ function wire() {
   h('twitch-save', (_e, items: TwitchItem[], how) => saveTwitch(items, how))
   h('twitch-stop', () => stopTwitch())
   h('editor-init', () => editorInit && { ...editorInit, settings: settingsView() })
-  h('editor-close', () => { const back = editorInit && !editorInit.held; editor?.destroy(); if (back) showWheel('center') })
+  h('editor-close', async () => { if (!(await mayLeave())) return; const back = editorInit && !editorInit.held; editor?.destroy(); if (back) showWheel('center') })
   h('settings-get', settingsView)
   h('updates', (_e, what) => updates(what))
   h('get-novi', () => shell.openExternal('https://novihere.com/'))
@@ -662,6 +692,7 @@ function wire() {
     finally { if (slot && slots.get(slot) === c.id) slots.delete(slot) }
   })
 
+  ipcMain.on('editor-unsaved', (e, on: boolean) => { if (editor && e.sender === editor.webContents) unsaved = on === true })
   ipcMain.on('ignore-mouse', (_e, on: boolean) => { if (!leaving) wheel?.setIgnoreMouseEvents(on, { forward: true }) })
   let grab: { x: number; y: number } | null = null
   ipcMain.on('move-start', (e) => { const w = BrowserWindow.fromWebContents(e.sender)!; if (w === wheel) settleWheel(); const c = screen.getCursorScreenPoint(), b = w.getBounds(); grab = { x: c.x - b.x, y: c.y - b.y } })

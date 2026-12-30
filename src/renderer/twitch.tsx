@@ -99,7 +99,7 @@ function App() {
       <strong dir="auto">{t(ONE[k])}</strong><small dir="auto">{t(k === 'emote' ? 'The little pictures people send in chat. Still or moving.' : 'The tiny picture beside a subscriber’s name. Always still.')}</small></button>)}</div>{oops}</main></div>
 
   if (done) return <div className="room done" {...guard}><header /><main>
-    <h1>{t(good.length ? 'Ready for Twitch!' : 'That did not work.')}</h1>{good.length > 0 && <p className="lead">{t('Every picture in all three sizes, sorted into one folder.')}</p>}
+    <h1>{t(good.length ? 'All ready!' : 'That did not work.')}</h1>{good.length > 0 && <p className="lead">{t('Every picture in all three sizes, sorted into one folder.')}</p>}
     <div className="results">{KINDS.map((k) => { const l = good.filter((i) => i.kind === k); return l.length > 0 && <section key={k}><h2>{t(TITLE[k])}</h2><ul>{l.map((i) => <li key={i.id} dir="ltr"><span className="row3">{TWITCH[k].sizes.map((s) => <Shot key={s} m={i.made!} size={s} />)}</span><bdi>{i.name}</bdi></li>)}</ul></section> })}
       {bad.map((i) => <p key={i.id} className="oops"><bdi>{i.name}</bdi>: {t(i.error!)}</p>)}</div>{oops}</main>
     <footer><button className="btn plain" onClick={() => setDone(false)}><Plus size={18} />{t('Add or change')}</button>
@@ -119,10 +119,10 @@ function App() {
           <label className="name"><span>{t('Name')}</span><input dir="auto" value={cur.name} maxLength={60} onChange={(e) => set({ name: e.target.value })} /></label>
           <div className="line"><span>{t('In the square')}</span><Choice value={cur.fit} options={[['whole', 'Whole picture'], ['fill', 'Fill it']]} onChange={(fit) => set({ fit })} label="In the square" /></div>
           {still && <Check on={cur.cut} onChange={(cut) => set({ cut })}>Remove the background</Check>}
-          {!still && kind === 'badge' && <><Slider label="Which moment?" min={1} max={Math.max(2, m?.had ?? 2)} value={cur.frame + 1} onChange={(v) => set({ frame: v - 1 })} /><p>{t('Twitch only takes still badges, so pick the best moment of your GIF.')}</p></>}
+          {!still && kind === 'badge' && <><Slider label="Which moment?" min={1} max={Math.max(2, m?.had ?? 2)} value={cur.frame + 1} onChange={(v) => set({ frame: v - 1 })} /><p>{t('Badges cannot move, so pick the best moment of your GIF.')}</p></>}
           {mine.length > 1 && <button className="btn plain" onClick={() => { setItems((l) => l.map((i) => (i.kind === kind ? { ...i, fit: cur.fit, cut: !i.file.animated && still ? cur.cut : i.cut, error: undefined } : i))) }}>{t('Use these for all of them')}</button>}
-          {m && ready(cur) && <div className="tips">{m.opaque && <p>{t(still ? 'Twitch asks for a see-through background. Turn on Remove the background above.' : 'Twitch asks for a see-through background, and this GIF has none.')}</p>}
-            {m.frames < m.had && m.animated && <p>{t(`Twitch allows 60 frames. I kept ${m.frames} of ${m.had}, and the speed stays the same.`)}</p>}
+          {m && ready(cur) && <div className="tips">{m.opaque && <p>{t(still ? 'Emotes and badges need a see-through background. Turn on Remove the background above.' : 'Emotes and badges need a see-through background, and this GIF has none.')}</p>}
+            {m.frames < m.had && m.animated && <p>{t(`An emote can have 60 frames at most. I kept ${m.frames} of ${m.had}, and the speed stays the same.`)}</p>}
             {m.small && <p>{t(`This picture is smaller than ${rule.sizes[0]} px, so the biggest size may look soft.`)}</p>}</div>}
           {cur.error && <p className="oops" role="alert">{t(cur.error)}</p>}</fieldset></div></div></>}{oops}</main>
     <footer>{run ? <><div className="bar" role="progressbar" aria-valuenow={run.n} aria-valuemax={run.of}><i style={{ transform: `scaleX(${run.n / run.of})` }} /></div><button className="btn" onClick={() => { stop.current = true; api.twitchStop() }}>{t('Cancel')}</button></>

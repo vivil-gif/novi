@@ -21,6 +21,16 @@ const first = (o: any, ...keys: string[]) => {
   return ''
 }
 
+/** Videos keep their date in UTC, and the editor shows and takes the time on this PC. A date that carries its own offset is already the time where it was filmed. */
+function localDate(date: string, utc: boolean) {
+  const m = /^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d(?::\d\d)?)/.exec(date)
+  if (!m) return ''
+  const plain = `${m[1]}-${m[2]}-${m[3]}T${m[4]}`, d = new Date(plain + 'Z')
+  if (!utc || isNaN(+d)) return plain
+  const n = (v: number, w = 2) => String(v).padStart(w, '0')
+  return `${n(d.getFullYear(), 4)}-${n(d.getMonth() + 1)}-${n(d.getDate())}T${n(d.getHours())}:${n(d.getMinutes())}:${n(d.getSeconds())}`
+}
+
 export async function readMeta(file: string, kind: string, format: string): Promise<MetaView> {
   const { out } = await exiftool(['-j', '-G1', '-a', '-api', 'largefilesupport=1', '--ThumbnailImage', '-c', '%.5f', '--ICC_Profile:all'], file)
   const raw = JSON.parse(out.toString('utf8'))[0] ?? {}
@@ -36,6 +46,7 @@ export async function readMeta(file: string, kind: string, format: string): Prom
     groups.get(g)!.push([t.replace(/([a-z\d])([A-Z])/g, '$1 $2'), s.slice(0, 400)])
   }
   const date = first(flat, 'DateTimeOriginal', 'CreationDate', 'CreateDate', 'ContentCreateDate', 'DATE_RECORDED', 'Date')
+  const utc = kind === 'video' && (/Z$/.test(date) || date === raw['QuickTime:CreateDate'])
   return {
     fields: {
       title: first(flat, 'Title', 'XPTitle', 'ObjectName', 'DisplayName'),
@@ -43,7 +54,7 @@ export async function readMeta(file: string, kind: string, format: string): Prom
       author: first(flat, 'Artist', 'Creator', 'By-line', 'Author'),
       copyright: first(flat, 'Copyright', 'Rights', 'CopyrightNotice'),
       keywords: first(flat, 'Keywords', 'Subject'),
-      date: /^\d{4}:\d\d:\d\d \d\d:\d\d/.test(date) ? date.slice(0, 19).replace(':', '-').replace(':', '-').replace(' ', 'T') : '',
+      date: localDate(date, utc),
     },
     groups: [...groups].map(([name, rows]) => ({ name, rows })),
     hasLocation: Object.keys(flat).some((k) => /^(GPS(Lat|Long|Pos|Coord)|Location(ISO|$))/i.test(k)),

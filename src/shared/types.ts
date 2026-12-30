@@ -17,6 +17,8 @@ export interface FileInfo {
   fps?: number
   vcodec?: string
   acodec?: string
+  /** The codec of every audio track. */
+  acodecs?: string[]
   hdr?: boolean
   thumb?: string
 }

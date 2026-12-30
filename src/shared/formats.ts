@@ -22,9 +22,9 @@ export const CONTAINER_CODECS: Record<string, { v: string[]; a: string[] }> = {
   avi: { v: ['mpeg4', 'mjpeg', 'msmpeg4v3'], a: ['mp3', 'ac3', 'pcm_s16le'] },
 }
 
-export function canCopy(format: string, vcodec?: string, acodec?: string) {
+export function canCopy(format: string, vcodec?: string, acodecs: string[] = []) {
   const c = CONTAINER_CODECS[format]
-  return !!c && !!vcodec && c.v.includes(vcodec) && (!acodec || c.a.includes(acodec))
+  return !!c && !!vcodec && c.v.includes(vcodec) && acodecs.every((a) => c.a.includes(a))
 }
 
 export const fmtSize = (n: number) => {

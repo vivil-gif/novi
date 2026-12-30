@@ -11,6 +11,7 @@ import { exiftoolPath, FFMPEG, type Ctx } from '../src/engine/util'
 import { load, toSrgb, previewCompress, readMeta } from '../src/engine/image'
 import { probe, previewGif, estimateVideo, filmstrip, proxy } from '../src/engine/video'
 import { fewer, layout, makeTwitch, saveTwitch, tidy } from '../src/engine/twitch'
+import { loadStore, saveStore } from '../src/main/store'
 import { TWITCH } from '../src/shared/twitch'
 import { NEUTRAL } from '../src/shared/adjust'
 
@@ -217,6 +218,11 @@ async function videos() {
     ['compress with crf and height cap', async () => { const r = await job('compress', src, { quality: 55, codec: 'h264', maxHeight: 480 }); const i = await info(r.path); eq(i.height, 480); ok(r.size < r.srcSize, 'smaller'); return `${r.srcSize} to ${r.size}` }],
     ['compress to target size', async () => { const r = await job('compress', src, { targetBytes: 1500000, codec: 'h264' }); near(r.size, 1500000, 150000); return `${r.size}` }],
     ['compress hevc, av1, vp9', async () => { const o = []; for (const c of ['hevc', 'av1', 'vp9']) { const r = await job('compress', src, { quality: 55, codec: c, maxHeight: 360 }); const i = await info(r.path); eq(i.vcodec, c); o.push(`${c} ${r.size}`); await decodes(r.path) } return o.join(', ') }],
+    ['compress a MOV to av1 gives an MP4', async () => { const p = { quality: 60, codec: 'av1' }, e = await estimateVideo(mov, p, ctx()), r = await job('compress', mov, p); ok(r.path.endsWith('.mp4') && e.size > 0, r.path); eq((await info(r.path)).vcodec, 'av1'); await decodes(r.path) }],
+    ['convert looks at every audio track', async () => {
+      const two = path.join(S, 'two.mkv'); await ff('-f', 'lavfi', '-i', 'testsrc2=s=320x180:d=2', '-f', 'lavfi', '-i', 'sine=d=2', '-f', 'lavfi', '-i', 'sine=f=900:d=2', '-map', '0', '-map', '1', '-map', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a:0', 'aac', '-c:a:1', 'flac', two)
+      for (const [f, codec] of [['mov', 'aac'], ['mp4', 'aac'], ['avi', 'mp3'], ['mkv', 'flac']]) { const r = await job('convert', two, { format: f }); const a = (await info(r.path)).acodecs; eq([a.length, a[1]], [2, codec], f); await decodes(r.path) }
+    }],
     ['compress estimate is close', async () => { const p = { quality: 60, codec: 'h264' }; const e = await estimateVideo(src, p, ctx()), r = await job('compress', src, p); near(e.size / r.size, 1, 0.3); return `${e.size} vs ${r.size}` }],
     ...['mp4', 'mov', 'mkv', 'webm', 'avi', 'gif'].map((f) => [`convert mp4 to ${f}`, async () => { const r = await job('convert', f === 'mp4' ? mkv : src, { format: f, quality: 70 }); const i = await info(r.path); near(i.duration, f === 'mp4' ? 2 : 6, 0.2); await decodes(r.path); return `${i.vcodec}/${i.acodec}` }] as [string, () => Promise<any>]),
     ['convert webm, avi, wmv to mp4', async () => { for (const f of [webm, avi, wmv, tall]) { const r = await job('convert', f, { format: 'mp4' }); const i = await info(r.path); eq(i.format, 'mp4'); await decodes(r.path) } }],
@@ -235,6 +241,11 @@ async function videos() {
       for (const f of [src, mov, mkv, webm]) { const r = await job('metadata', f, { fields: { title: 'Nÿ titel', author: 'Bo' } }); eq((await readMeta(r.path, 'video', 'mp4')).fields.title, 'Nÿ titel', f) }
       const c = await job('metadata', src, { remove: 'all' }); const m = await readMeta(c.path, 'video', 'mp4'); eq([m.fields.title, m.hasLocation], ['', false])
       eq((await readMeta(src, 'video', 'mp4')).hasLocation, true); eq((await readMeta((await job('metadata', src, { remove: 'location' })).path, 'video', 'mp4')).hasLocation, false)
+    }],
+    ['a date reads back as it was entered, in any time zone', async () => {
+      const was = process.env.TZ
+      try { for (const z of ['America/New_York', 'Asia/Riyadh', 'Asia/Kolkata', 'UTC']) { process.env.TZ = z; for (const f of [src, mov, mkv, webm]) for (const d of ['2024-01-10T23:30', '2024-07-10T01:30']) eq((await readMeta((await job('metadata', f, { fields: { date: d } })).path, 'video', 'mp4')).fields.date, d + ':00', z + ' ' + path.extname(f)) } }
+      finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was }
     }],
     ['speed 2x, 0.25x, no pitch', async () => { near((await info((await job('speed', src, { factor: 2 })).path)).duration, 3, 0.1); near((await info((await job('speed', mov, { factor: 0.25 })).path)).duration, 8, 0.3); near((await info((await job('speed', src, { factor: 4, keepPitch: false })).path)).duration, 1.5, 0.1); await job('speed', silent, { factor: 1.5 }) }],
     ['rotate and flip', async () => { const r = await job('rotate', src, { steps: ['right'] }); const i = await info(r.path); eq([i.width, i.height], [720, 1280]); await job('rotate', webm, { steps: ['half', 'fliph'] }) }],
@@ -284,6 +295,17 @@ async function errors() {
     try { const r = await runJob({ op: 'resize', files: [p], params: { mode: 'percent', percent: 50 }, dest: { dir: locked } }, ctx()); ok(r.errors.length, 'no error'); ok(/denied/.test(r.errors[0].message), r.errors[0].message); return r.errors[0].message }
     finally { await sh('icacls', [locked, '/remove:d', '*S-1-1-0']) }
   })
+  await t('settings survive a damaged file', async () => {
+    const f = path.join(dir, 'profile', 'settings.json'); eq(loadStore(f), {}); saveStore(f, { language: 'ar', quality: 70 }); saveStore(f, { language: 'ar', quality: 71 }); eq(loadStore(f).quality, 71)
+    const good = await fs.readFile(f)
+    for (const bad of [good.subarray(0, 20), Buffer.alloc(0), Buffer.alloc(good.length), Buffer.from('null'), Buffer.from('[1]')]) { await fs.writeFile(f, bad); eq(loadStore(f), { language: 'ar', quality: 71 }) }
+    await fs.rm(f); eq(loadStore(f).quality, 71); saveStore(f, { quality: 72 }); eq(loadStore(f), { quality: 72 }); eq((await fs.readdir(path.dirname(f))).sort(), ['settings.json', 'settings.json.bak'])
+    await fs.writeFile(f, '{'); await fs.writeFile(f + '.bak', '{'); eq(loadStore(f), {})
+  })
+  await t('280 megapixel image', async () => { // more than the picture library allows by itself
+    const p = path.join(S, 'vast.png'), rect = { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }; await sharp({ create: { width: 17000, height: 16500, channels: 3, background: '#8ac' }, limitInputPixels: false } as any).png({ compressionLevel: 1 }).toFile(p)
+    await job('redact', p, { regions: [{ ...rect, style: 'pixelate', color: '#000' }] }); await job('addbg', p, { removeBg: false, background: 'color', color: '#fff', padding: 2, radius: 10, shadow: 0, ratio: null, bgBlur: 0 }); return `peak ${(process.resourceUsage().maxRSS / 1024) | 0} MB`
+  })
   await t('100 megapixel image', async () => { const p = path.join(S, 'huge.jpg'); await sharp({ create: { width: 12000, height: 8400, channels: 3, background: '#467' } }).jpeg().toFile(p); await job('resize', p, { mode: 'percent', percent: 50 }); await job('edit', p, { ...NEUTRAL, contrast: 20 }); return `peak ${(process.resourceUsage().maxRSS / 1024) | 0} MB` })
 }
 
@@ -323,9 +345,9 @@ async function twitch() {
     const want = ['Badges/Hi/Hi-18.png', 'Badges/Hi/Hi-36.png', 'Badges/Hi/Hi-72.png', 'Badges/hi (2)/hi (2)-18.png', 'Badges/hi (2)/hi (2)-36.png', 'Badges/hi (2)/hi (2)-72.png', 'Emotes/مرحبا/مرحبا-112.gif', 'Emotes/مرحبا/مرحبا-28.gif', 'Emotes/مرحبا/مرحبا-56.gif']
     const tree = async (d: string) => (await fs.readdir(d, { recursive: true, withFileTypes: true })).filter((x) => x.isFile()).map((x) => path.relative(d, path.join(x.parentPath, x.name)).replaceAll('\\', '/')).sort()
     const z = path.join(O, 'all.zip'), out = path.join(dir, 'unzipped'); eq(await saveTwitch(items, { zip: z }, ctx()), z); await saveTwitch(items, { zip: z }, ctx()) // named in Save As, so it is replaced
-    await sh('powershell', ['-NoProfile', '-Command', `$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory('${z}', '${out}')`]); eq(await tree(path.join(out, 'NOVI Twitch')), want.sort())
-    for (const l of layout(items)) ok((await fs.readFile(path.join(out, 'NOVI Twitch', l.to))).equals(await fs.readFile(l.from)), l.to + ' changed')
-    const a = await saveTwitch(items, { dir: O }, ctx()), c = await saveTwitch(items, { dir: O }, ctx()); eq([path.basename(a), path.basename(c)], ['NOVI Twitch', 'NOVI Twitch (2)']); eq(await tree(c), want)
+    await sh('powershell', ['-NoProfile', '-Command', `$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory('${z}', '${out}')`]); eq(await tree(path.join(out, 'NOVI Studio')), want.sort())
+    for (const l of layout(items)) ok((await fs.readFile(path.join(out, 'NOVI Studio', l.to))).equals(await fs.readFile(l.from)), l.to + ' changed')
+    const a = await saveTwitch(items, { dir: O }, ctx()), c = await saveTwitch(items, { dir: O }, ctx()); eq([path.basename(a), path.basename(c)], ['NOVI Studio', 'NOVI Studio (2)']); eq(await tree(c), want)
   })
 }
 

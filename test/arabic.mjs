@@ -8,6 +8,7 @@ const [samples, out] = process.argv.slice(2, 4).map((p) => path.resolve(p)), par
 rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true })
 for (const f of ['photo.jpg', 'alpha.png', 'clip.mp4']) copyFileSync(path.join(samples, f), path.join(out, f))
 const app = await electron.launch({ args: ['.', `--user-data-dir=${path.join(out, 'profile')}`, '--hidden'], executablePath: 'node_modules/electron/dist/electron.exe', env: { ...process.env, NOVI_HELPER: path.resolve('test/fake-helper.mjs'), NOVI_FEED: path.join(out, 'feed') } })
+await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1 }) }) // nobody is there to press Leave without saving
 app.context().setDefaultTimeout(15000)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const find = async (n) => { for (let i = 0; i < 100; i++) { const p = app.windows().find((w) => !w.isClosed() && w.url().includes(n)); if (p) return p; await sleep(80) } throw new Error('no ' + n) }

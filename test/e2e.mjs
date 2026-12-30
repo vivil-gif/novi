@@ -11,6 +11,7 @@ const feed = path.join(dir, 'feed'); writeFileSync(feed, '')
 if (suite === 'hold') Object.assign(process.env, { NOVI_HELPER: path.resolve('test/fake-helper.mjs'), NOVI_FEED: feed })
 const app = await electron.launch(exe ? { executablePath: exe, args: [`--user-data-dir=${dir}/profile`, '--hidden'] } : { args: ['.', `--user-data-dir=${dir}/profile`, '--hidden'], executablePath: 'node_modules/electron/dist/electron.exe' })
 app.context().setDefaultTimeout(12000)
+await app.evaluate(({ dialog }) => { globalThis.answer = 1; globalThis.asked = 0; dialog.showMessageBox = async () => { globalThis.asked++; return { response: globalThis.answer } } }) // nobody is there to press Leave without saving
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 let pass = 0, fail = 0
 const problems = []
@@ -46,6 +47,19 @@ const image = async () => {
     await save(ed); const d = await pairs(shot, out(/photo-edited/)); near(d, 0, 2.5, 'difference'); return `mean difference ${d.toFixed(2)} of 255`
   })
   await t('EDIT undo and redo', async () => { const ed = await tool('EDIT', P); const s = ed.getByRole('slider', { name: 'Exposure' }), b = await s.boundingBox(); await ed.mouse.move(b.x + b.width / 2, b.y + 10); await ed.mouse.down(); await ed.mouse.move(b.x + b.width * 0.8, b.y + 10, { steps: 5 }); await ed.mouse.up(); const v = await s.inputValue(); ok(+v > 20, v); await ed.keyboard.press('Control+z'); ok((await s.inputValue()) === '0', 'undo'); await ed.keyboard.press('Control+y'); ok((await s.inputValue()) === v, 'redo'); await ed.keyboard.press('Escape').catch(() => {}); await find('editor.html', true) })
+  await t('unsaved work in the editor is not lost without asking', async () => {
+    const set = (n) => app.evaluate((_, n) => { globalThis.answer = n; globalThis.asked = 0 }, n), asked = () => app.evaluate(() => globalThis.asked), gone = async () => { await find('editor.html', true) }
+    const press = (ed) => ed.keyboard.press('Escape').catch(() => {}), stays = async (ed, how) => { await sleep(500); ok(await asked() === 1, `${how}: asked ${await asked()} times`); ok(!ed.isClosed() && await exp(ed).inputValue() === '35', how + ' lost the work'); await set(0) }, exp = (ed) => ed.getByRole('slider', { name: 'Exposure' })
+    await set(0); let ed = await tool('EDIT', P); await press(ed); await gone(); ok(!await asked(), 'asked although nothing had changed')
+    ed = await tool('EDIT', P); await slide(ed, 'Exposure', 35); await sleep(200)
+    await press(ed); await stays(ed, 'Escape'); await ed.locator('header button').first().click(); await stays(ed, 'Back')
+    await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('editor')).close() }); await stays(ed, 'closing the window')
+    await open(P); await seg('CROP').click(); await stays(ed, 'another tool')
+    await slide(ed, 'Exposure', 0); await sleep(200); await slide(ed, 'Exposure', 35); await sleep(200)
+    await set(1); await open(P); await seg('CROP').click(); await ed.waitForFunction(() => /CROP/.test(document.querySelector('.tool')?.innerText)); ok(await asked() === 1, 'did not ask before CROP')
+    await press(ed); await gone(); ok(await asked() === 1, 'the new tool had nothing to lose')
+    ed = await tool('REDACT', P); const b = await box(ed); await dragIn(ed, b, [0.2, 0.2], [0.5, 0.5]); await press(ed); await gone(); ok(await asked() === 2, 'a hidden area did not count')
+  })
   await t('RESIZE', async () => { const ed = await tool('RESIZE', P); ok(await ed.locator('.export').isDisabled(), 'no-op should be disabled'); await ed.getByLabel('Width').fill('900'); await save(ed); ok((await sharp(out(/photo-900x/)).metadata()).width === 900, 'width') })
   await t('CROP by dragging a corner', async () => { const ed = await tool('CROP', P), b = await box(ed); await dragIn(ed, b, [0.9, 0.9], [0.5, 0.6]); const want = await ed.locator('.big').innerText(); await save(ed); const m = await sharp(out(/photo-cropped/)).metadata(); ok(want === `${m.width} × ${m.height}`, `${want} vs ${m.width}x${m.height}`); near(m.width, 1200, 12) })
   await t('CROP 1:1', async () => { const ed = await tool('CROP', P), b = await box(ed); await ed.getByRole('button', { name: '1:1', exact: true }).click(); await dragIn(ed, b, [0.5, 0.5], [0.3, 0.5]); await save(ed); const m = await sharp(out(/photo-cropped/)).metadata(); near(m.width, m.height, 1) })
@@ -180,6 +194,20 @@ const holdSuite = async () => {
 
   const area = { l: phys.x - 400, t: phys.y - 300, r: phys.x + 500, b: phys.y + 400 }
   const shows = (path, extra = {}) => say({ view: { id: 7, kind: 'image', app: 'Photos', name: path?.split(/[\\/]/).pop() ?? 'lost.jpg', path, ...area, ...extra } })
+  const logos = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.webContents.getURL().includes('badge.html') || w.getTitle() === 'NOVI logo').length)
+  const click = async () => (await find('badge.html')).evaluate(() => novi.send('badge-click'))
+  await t('logo gets ready, unseen, when a viewer opens', async () => { say({ viewer: true }); await until(async () => await win('badge'), 'not prepared'); await sleep(200); ok(!(await win('badge')).v, 'visible without a file'); say({ viewer: true }); say({ viewer: true }); await sleep(200); ok(await logos() === 1, await logos() + ' logos') })
+  await t('logo does not wait for the folder, and a click does', async () => {
+    const clip = (path, extra) => shows(path, { kind: 'video', name: 'clip.mp4', ...extra })
+    clip(null, { looking: true }); await until(async () => (await win('badge')).v, 'waited for the folder'); await point(C.x, C.y); await click(); await click(); await sleep(300); ok(!(await win('wheel')).v, 'opened without the file')
+    clip(V); await wheel.waitForFunction(() => /clip/.test(document.querySelector('.pill')?.innerText)); ok(!/which folder/.test(await wheel.locator('.foot').innerText()), 'asked for the file'); ok(await logos() === 1, await logos() + ' logos'); await wheel.evaluate(() => { novi.hideWheel() }); await until(async () => (await win('badge')).v, 'did not return'); say({ view: null }); await until(async () => !(await win('badge')).v, 'stayed')
+  })
+  await t('logo hidden before the folder is known stays hidden, but not for the next video', async () => {
+    const film = (name, path, looking = false) => shows(path, { id: 8, kind: 'video', name, looking })
+    film('clip', null, true); await until(async () => (await win('badge')).v, 'no logo'); await (await find('badge.html')).evaluate(() => novi.send('badge-close')); await until(async () => !(await win('badge')).v, 'still there')
+    film('clip.mp4', V); await sleep(300); ok(!(await win('badge')).v, 'came back for the same video'); film('photo.mp4', V.replace('clip', 'photo'), false); await until(async () => (await win('badge')).v, 'missing for the next video')
+    film('lost', null); await until(async () => (await win('badge')).v, 'no logo'); await (await find('badge.html')).evaluate(() => novi.send('badge-close')); await until(async () => !(await win('badge')).v, 'still there'); film('clip.mp4', V.replace('clip', 'other')); await until(async () => (await win('badge')).v, 'hidden for another video'); say({ view: null }); await until(async () => !(await win('badge')).v, 'stayed')
+  })
   await t('logo appears inside the viewer, small and without focus', async () => { shows(P); await until(async () => (await win('badge'))?.v, 'no logo'); const { b, focus } = await win('badge'); const r = await app.evaluate(({ screen }, a) => screen.screenToDipRect(null, { x: a.l, y: a.t, width: a.r - a.l, height: a.b - a.t }), area); ok(b.x > r.x && b.y > r.y && b.x + b.width < r.x + r.width && b.y + b.height < r.y + r.height, 'outside ' + JSON.stringify(b)); ok(!focus && b.width <= 60, 'size or focus'); const w = watch(await find('badge.html')); await sleep(200); await w.screenshot({ path: path.join(dir, 'badge.png'), omitBackground: true }); ok(await w.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)'), 'background') })
   await t('logo follows the window and leaves with it', async () => { const a = (await win('badge')).b; say({ view: null }); await until(async () => !(await win('badge')).v, 'stayed'); shows(P, { l: area.l + 60, r: area.r + 60 }); await until(async () => (await win('badge')).v, 'did not return'); ok((await win('badge')).b.x > a.x, 'did not move') })
   await t('covered viewer: no logo until it can be seen', async () => { shows(P, { covered: true }); await until(async () => !(await win('badge')).v, 'logo still there'); shows(P); await until(async () => (await win('badge')).v, 'did not return') })

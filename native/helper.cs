@@ -8,7 +8,8 @@
 //   {"sel":[..]}  {"drag":true,"files":[..]}  {"drag":false}
 //   {"hold":[..],"x":,"y":}  {"scroll":±1}  {"release":true,"x":,"y":,"dragged":bool}  {"cancel":true}
 //   {"game":bool}  another program covers a whole screen, so NOVI should rest
-//   {"view":null | {"id","kind","app","name","path","covered","l","t","r","b"}}
+//   {"viewer":true} a picture viewer or video player came to the front; what it shows is not known yet
+//   {"view":null | {"id","kind","app","name","path","looking","covered","l","t","r","b"}} looking: the name is known, the folder not yet
 // Coordinates are physical pixels.
 using System;
 using System.Collections.Concurrent;
@@ -224,7 +225,7 @@ static class Helper {
   };
   static bool IsKind(string path, string kind) { try { string e = Path.GetExtension(path); return e.Length > 1 && (kind == "image" ? IMG : VID).Contains(e.Substring(1)); } catch { return false; } }
 
-  class View { public IntPtr hwnd; public uint pid; public string app, kind, title, name, path; public RECT rect; public bool settled; public long asked, since; public double seconds; public int misses; public bool covered; }
+  class View { public IntPtr hwnd; public uint pid; public string app, kind, title, name, path, folder; public RECT rect; public bool settled, looking; public long asked, since, front; public double seconds; public int misses; public bool covered; }
 
   static View Identify(IntPtr h) {
     uint pid; GetWindowThreadProcessId(h, out pid);
@@ -244,20 +245,20 @@ static class Helper {
   }
 
   // Windows' own list of what is playing, the one behind the volume flyout. It keeps the title and length while a player hides its controls.
-  static T Await<T>(global::Windows.Foundation.IAsyncOperation<T> o) { for (int i = 0; i < 150 && o.Status == global::Windows.Foundation.AsyncStatus.Started; i++) Thread.Sleep(10); return o.GetResults(); }
+  static T Await<T>(global::Windows.Foundation.IAsyncOperation<T> o, int ms = 1500) { for (int i = 0; i < ms / 10 && o.Status == global::Windows.Foundation.AsyncStatus.Started; i++) Thread.Sleep(10); return o.GetResults(); }
   static bool Playing(View v) { // needs Windows 10 1809; called through a catch
     string id = v.app == "Microsoft.Media.Player" ? "Microsoft.ZuneMusic" : v.app == "Video.UI" ? "Microsoft.ZuneVideo" : v.app;
     if (sessions == null) sessions = Await(global::Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
     foreach (var s in ((global::Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager)sessions).GetSessions()) {
       if (s.SourceAppUserModelId.IndexOf(id, StringComparison.OrdinalIgnoreCase) < 0) continue;
-      var p = Await(s.TryGetMediaPropertiesAsync());
+      var p = Await(s.TryGetMediaPropertiesAsync(), clock.ElapsedMilliseconds - v.front < OPENING ? 100 : 1500); // asked while a player is still loading, it may never answer: better to ask again
       if (p.PlaybackType == global::Windows.Media.MediaPlaybackType.Music || string.IsNullOrEmpty(p.Title)) continue;
-      v.seconds = s.GetTimelineProperties().EndTime.TotalSeconds; playing = p.Title;
+      v.seconds = s.GetTimelineProperties().EndTime.TotalSeconds; playing = p.Title; surely = p.PlaybackType == global::Windows.Media.MediaPlaybackType.Video;
       return true;
     }
     return false;
   }
-  static string playing; static object sessions;
+  static string playing; static bool surely; static object sessions; // surely: Windows itself calls it a video
 
   static object Property(string path, string name) {
     try { if (shell == null) Windows(); return shell.NameSpace(Path.GetDirectoryName(path)).ParseName(Path.GetFileName(path)).ExtendedProperty(name); } catch { return null; }
@@ -271,7 +272,7 @@ static class Helper {
 
   /// What the viewer calls the open file. Usually the window title, with or without the app's own name behind it.
   static string ShownTitle(View v) {
-    v.seconds = 0;
+    v.seconds = 0; surely = false;
     if (v.kind == "video") try { if (Playing(v)) return playing; } catch { }
     if (v.app == "Microsoft.Media.Player" || v.app == "Video.UI") {
       try { var e = ById(v.hwnd, "mediaItemTitle"); if (e != null && e.Current.Name.Length > 0) return e.Current.Name; } catch { }
@@ -354,16 +355,18 @@ static class Helper {
     }
   }
 
+  static bool chosen; // the file picked in Explorer has the name the viewer shows
   /// The full path of what the viewer shows, or null when that cannot be told for certain.
   static string Resolve(View v, IntPtr explorer) {
     var names = Names(v.title);
     Func<string, bool> named = p => names.Any(n => SameName(p, n));
     var args = Args(v.pid).Where(a => IsKind(a, v.kind) && File.Exists(a)).Select(Path.GetFullPath).ToList();
     var picked = explorer != IntPtr.Zero && IsWindow(explorer) ? Selection(explorer).Where(p => IsKind(p, v.kind)).ToList() : new List<string>();
+    chosen = picked.Any(named);
     var found = new List<string>();
     found.AddRange(picked.Where(named)); found.AddRange(args.Where(named));
     var dirs = new List<string>(); // paging through a folder changes the name but not the folder
-    if (v.path != null) dirs.Add(Path.GetDirectoryName(v.path));
+    if (v.folder != null) dirs.Add(v.folder);
     dirs.AddRange(args.Concat(picked).Select(Path.GetDirectoryName)); dirs.AddRange(OpenFolders());
     foreach (string d in dirs.Distinct(StringComparer.OrdinalIgnoreCase)) found.AddRange(InFolder(d, names, v.kind));
     found.AddRange(Recent(l => names.Any(n => l.StartsWith(n, StringComparison.OrdinalIgnoreCase)), 6).Where(p => IsKind(p, v.kind) && named(p) && File.Exists(p)));
@@ -400,6 +403,9 @@ static class Helper {
   static volatile bool closed, cfgHold, cfgAlt, cfgBadge, endHold;
   static volatile int cfgDelay = 300;
 
+  static readonly Stopwatch clock = Stopwatch.StartNew(); static readonly AutoResetEvent ask = new AutoResetEvent(false);
+  static volatile bool news; // the worker found something out: the loop passes it on at once
+  const int LOOK = 120, OPENING = 4000; // a player that just came to the front is about to show something, so it is watched closely that long
   static long lookAgain, moved; // when the pointer last moved
   static readonly Dictionary<IntPtr, View> views = new Dictionary<IntPtr, View>();
   static View view; static View sent; static IntPtr lastExplorer, notViewer; static volatile bool resolving;
@@ -412,30 +418,40 @@ static class Helper {
       view = null;
       if (fg == IntPtr.Zero || (fg == notViewer && now < lookAgain)) { Tell(null); return; }
       View old; view = Identify(fg);
-      if (view == null) { notViewer = fg; lookAgain = ClassOf(fg) == "ApplicationFrameWindow" ? now + 600 : long.MaxValue; Tell(null); return; } // a Store app that is still starting has no content window yet
+      if (view == null) { notViewer = fg; lookAgain = ClassOf(fg) == "ApplicationFrameWindow" ? FindWindowEx(fg, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null) == IntPtr.Zero ? now : now + 600 : long.MaxValue; Tell(null); return; } // a Store app that is still starting has no content window yet
       if (views.TryGetValue(fg, out old) && old.pid == view.pid) { view = old; view.asked = view.since = 0; view.misses = 0; view.settled = false; } // back to a window seen before
       else { if (views.Count > 40) views.Clear(); views[fg] = view; }
+      view.front = now; if (sent == null) Send(new { viewer = true }); // the logo gets ready meanwhile
     }
     var v = view;
     RECT r; DwmGetWindowAttribute(fg, 9, out r, 16);
     if (IsIconic(fg)) { v.settled = false; Tell(null); return; }
-    if (!Same(r, v.rect)) { v.rect = r; v.settled = false; Tell(null); return; } // step aside while the window moves
-    v.settled = true;
-    if (!resolving && now >= v.asked) {
-      v.asked = now + 800; resolving = true; IntPtr from = lastExplorer;
+    if (!resolving && now >= v.asked) { // while the window is still moving into place, too
+      bool opening = now - v.front < OPENING; v.asked = now + 800; resolving = true; IntPtr from = lastExplorer;
       work.Add(() => {
+        bool wait = false;
         try {
-          string t = ShownTitle(v);
-          if (t != v.title) { v.title = t; v.misses = 0; }
-          else if (v.path != null ? File.Exists(v.path) : v.misses > 6) return;
+          string t = ShownTitle(v); bool fresh = t != v.title;
+          // The logo needs only the name. Finding the folder can take much longer, or fail; the app then asks for the file.
+          string shown = Names(t).FirstOrDefault(n => IsKind(n, v.kind)) ?? (surely ? t : fresh ? null : v.name);
+          if (fresh) { v.title = t; v.misses = 0; v.front = now; }
+          else if (v.path != null ? File.Exists(v.path) : v.misses > 6 && (v.name != null || shown == null)) return;
+          if (shown != null && (fresh || v.name == null)) { v.looking = true; v.path = null; v.name = shown; news = true; ask.Set(); }
           string p = t.Length == 0 ? null : Resolve(v, from);
-          v.path = p;
-          if (p == null) { v.misses++; v.asked += v.misses * 300; } // a player that has just started may not know its length yet
-          // A picture whose folder stays unknown still gets the logo; the app then asks for the file.
-          v.name = p != null ? Path.GetFileName(p) : v.kind == "image" ? Names(t).FirstOrDefault(n => IsKind(n, "image")) : null;
-        } finally { resolving = false; }
+          if (p == null && shown == null && t.Length > 0 && chosen) shown = t; // opened from Explorer; its length, the proof, follows shortly
+          wait = p == null && opening && chosen;
+          v.path = p; v.name = p != null ? Path.GetFileName(p) : shown;
+          if (p != null) v.folder = Path.GetDirectoryName(p);
+          else if (!opening) { v.misses++; v.asked += v.misses * 300; } // a player that has just started may not know its length yet
+        } finally {
+          v.looking = wait; news = true; ask.Set();
+          if (opening) v.asked = clock.ElapsedMilliseconds + Math.Max(LOOK, Math.Min(300, clock.ElapsedMilliseconds - now)); // slow answers leave room for other work
+          resolving = false;
+        }
       });
     }
+    if (!Same(r, v.rect)) { v.rect = r; v.settled = false; Tell(null); return; } // step aside while the window moves
+    v.settled = true;
     if (v.name == null) { v.since = 0; Tell(null); return; }
     if (v.since == 0) v.since = now;
     // In full screen the logo behaves like the player's own controls: there while the mouse moves, gone a moment later.
@@ -445,9 +461,9 @@ static class Helper {
   }
   static void Tell(View v) {
     if (v == null) { if (sent != null) { sent = null; Send(new { view = (object)null }); } return; }
-    if (sent != null && sent.hwnd == v.hwnd && sent.path == v.path && sent.name == v.name && sent.covered == v.covered && Same(sent.rect, v.rect)) return;
-    sent = new View { hwnd = v.hwnd, path = v.path, name = v.name, rect = v.rect, covered = v.covered };
-    Send(new { view = new { id = v.hwnd.ToInt64(), v.kind, v.app, v.name, v.path, v.covered, v.rect.l, v.rect.t, v.rect.r, v.rect.b } });
+    if (sent != null && sent.hwnd == v.hwnd && sent.path == v.path && sent.name == v.name && sent.looking == v.looking && sent.covered == v.covered && Same(sent.rect, v.rect)) return;
+    sent = new View { hwnd = v.hwnd, path = v.path, name = v.name, looking = v.looking, rect = v.rect, covered = v.covered };
+    Send(new { view = new { id = v.hwnd.ToInt64(), v.kind, v.app, v.name, v.path, v.looking, v.covered, v.rect.l, v.rect.t, v.rect.r, v.rect.b } });
   }
 
   // ---- rest: a game or anything else in full screen has the PC to itself
@@ -501,7 +517,6 @@ static class Helper {
     try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
     uint app = 0; uint.TryParse(argv[0], out app);
     Start(Writer, false); Start(Worker, true); Start(HookLoop, true);
-    var ask = new AutoResetEvent(false);
     Start(delegate() {
       var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
       string line;
@@ -522,7 +537,6 @@ static class Helper {
     }, false);
 
     int button = GetSystemMetrics(23) != 0 ? 2 : 1, other = button == 1 ? 2 : 1; // swapped mouse buttons
-    var clock = Stopwatch.StartNew();
     bool ours = false, wasDown = false, dragging = false, holding = false, candidate = false, asked = false;
     long t0 = 0, nextView = 0; POINT p0 = new POINT(), seen = new POINT(); IntPtr root = IntPtr.Zero;
     List<string> files = null; int press = 0;
@@ -563,7 +577,7 @@ static class Helper {
       wasDown = down;
       WatchRest(now, app);
       if (!cfgBadge) { if (view != null) { view = null; Tell(null); } }
-      else if (now >= nextView) { nextView = now + 120; WatchViewer(now, app); }
+      else if (now >= nextView || news) { news = false; nextView = now + LOOK; WatchViewer(now, app); }
       // Look often only when it matters: every other look would be a waste of power, above all during a game.
       ask.WaitOne(down && (ours || holding || dragging) ? 12 : resting ? 150 : down ? 60 : !cfgHold ? 120 : !OverExplorer(p) ? 90 : now - moved > 30000 && Away() ? 150 : 30);
     }

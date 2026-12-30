@@ -206,7 +206,7 @@ function Convert({ files, f, video, shell, quality: q0 }: ToolProps) {
   const [format, setFormat] = useState<string>(video ? 'mp4' : 'png'), [quality, setQ] = useState(q0), [lossless, setLossless] = useState(false), [matte, setMatte] = useState('#ffffff'), [combine, setCombine] = useState(files.length > 1)
   const [codec, setCodec] = useState('auto'), [fps, setFps] = useState(15), [gw, setGw] = useState(640)
   const { stage, under } = useStage(f, video)
-  const alpha = files.some((x) => x.hasAlpha) && !ALPHA_FORMATS.includes(format), copy = video && codec === 'auto' && files.every((x) => canCopy(format, x.vcodec, x.acodec))
+  const alpha = files.some((x) => x.hasAlpha) && !ALPHA_FORMATS.includes(format), copy = video && codec === 'auto' && files.every((x) => canCopy(format, x.vcodec, x.acodecs))
   const codecs: Record<string, [string, string][]> = { mp4: [['auto', 'Auto'], ['h264', 'H.264'], ['hevc', 'H.265'], ['av1', 'AV1']], mov: [['auto', 'Auto'], ['h264', 'H.264'], ['hevc', 'H.265']], mkv: [['auto', 'Auto'], ['h264', 'H.264'], ['hevc', 'H.265'], ['av1', 'AV1'], ['vp9', 'VP9']], webm: [['auto', 'Auto'], ['vp9', 'VP9'], ['av1', 'AV1']] }
   const about: Record<string, string> = { png: 'Lossless. Large for photos.', webp: 'Small, and every current browser opens it.', heic: 'Very small. Windows Photos needs Microsoft\'s HEVC extension to open it.', tiff: 'Lossless, for print and archives.', avif: 'The smallest files. Older programs may not open it.', bmp: 'Uncompressed and very large.', pdf: 'A document with one image per page.', jpeg: 'Opens everywhere.' }
   const params = video ? (format === 'gif' ? { format, fps, width: gw } : { format, codec, quality }) : { format, quality, lossless: lossless && ['webp', 'avif'].includes(format), matte, combine: format === 'pdf' && combine }
@@ -483,11 +483,14 @@ const HELLO: Record<string, string> = { edit: 'Let’s make it shine!', crop: 'S
 function resultExt(tool: string, p: any, f: FileInfo) {
   if (p.format && p.format !== 'keep') return FORMAT_EXT[p.format] ?? p.format
   if (tool === 'addbg' && p.background === 'none' && !ALPHA_FORMATS.includes(f.format)) return 'png'
-  if (tool === 'compress' && f.kind === 'video') return p.codec === 'vp9' && f.format !== 'mkv' ? 'webm' : ['mp4', 'mov', 'mkv', 'webm', 'avi'].includes(f.format) ? (['webm', 'avi'].includes(f.format) && !['auto', 'vp9'].includes(p.codec) ? 'mp4' : f.format) : 'mp4'
+  if (tool === 'compress' && f.kind === 'video') return p.codec === 'vp9' && f.format !== 'mkv' ? 'webm' : p.codec === 'av1' && f.format === 'mov' ? 'mp4' : ['mp4', 'mov', 'mkv', 'webm', 'avi'].includes(f.format) ? (['webm', 'avi'].includes(f.format) && !['auto', 'vp9'].includes(p.codec) ? 'mp4' : f.format) : 'mp4'
   if (tool === 'compress' && f.format === 'bmp') return f.hasAlpha ? 'webp' : 'jpg'
   if (f.kind === 'video' && !['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v'].includes(f.format)) return 'mp4'
   return extOf(f.path)
 }
+
+/** Tools where work is placed by hand. The others are a few switches, not worth a question. */
+const WORK = ['edit', 'crop', 'redact', 'annotate', 'addbg', 'metadata', 'trim', 'gif']
 
 function Shell({ init }: { init: any }) {
   const { files, tool, preset, settings } = init as { files: FileInfo[]; tool: string; preset: any; settings: any }
@@ -505,9 +508,17 @@ function Shell({ init }: { init: any }) {
     addEventListener('keydown', k); return () => removeEventListener('keydown', k)
   }, [])
 
+  // NOVI asks before throwing work away. What a tool starts with, up to the first press or key, does not count as work.
+  const touched = useRef(false), start = useRef(''), unsaved = useRef(false)
+  useEffect(() => { const k = () => { touched.current = true }, all = ['pointerdown', 'keydown', 'input']; for (const e of all) addEventListener(e, k, true); return () => { for (const e of all) removeEventListener(e, k, true) } }, [])
+
   const shell: ToolProps['shell'] = ({ stage, under, controls, request, history, label, ready }) => {
     hist.current = history
     const now = typeof request === 'function' ? null : request, ok = (now ? now.ready ?? true : ready) && !sending
+    const state = JSON.stringify(now ? now.params : !!ready)
+    if (!touched.current) start.current = state
+    const lost = WORK.includes(tool) && state !== start.current
+    if (lost !== unsaved.current) { unsaved.current = lost; api.send('editor-unsaved', lost) }
     const go = async () => {
       setSending(true); setError('')
       try {

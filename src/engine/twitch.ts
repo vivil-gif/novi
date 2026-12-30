@@ -70,7 +70,7 @@ async function gifs(src: Source, p: TwitchLook, ctx: Ctx): Promise<TwitchMade> {
       if (over <= 1 || k === steps.length - 1) break
       k = Math.min(steps.length - 1, k + (over > 1.9 ? 3 : over > 1.3 ? 2 : 1))
     }
-    if (best.length > rule.gif) throw new UserError('This animation is too busy for Twitch. A shorter one will fit.')
+    if (best.length > rule.gif) throw new UserError('This animation is too busy for an emote. A shorter one will fit.')
     files.push(await keep(S, 'gif', best)); ctx.progress((n + 1) / 3)
   }
   return { files, animated: true, had: src.pages, frames, opaque, small: Math.max(src.width, src.height) < rule.sizes[0] }
@@ -138,12 +138,12 @@ export async function saveTwitch(items: TwitchItem[], to: { zip?: string; dir?: 
   const all = layout(items)
   if (!all.length) throw new UserError('There is nothing to save yet.')
   if (to.zip) {
-    const files = await Promise.all(all.map(async (f) => ({ name: `NOVI Twitch/${f.to}`, data: await fs.readFile(f.from) })))
+    const files = await Promise.all(all.map(async (f) => ({ name: `NOVI Studio/${f.to}`, data: await fs.readFile(f.from) })))
     return produce('', { file: to.zip }, '', 'zip', (tmp) => fs.writeFile(tmp, zip(files)))
   }
   await fs.mkdir(to.dir!, { recursive: true })
   let root = ''
-  for (let i = 1; !root; i++) { const d = path.join(to.dir!, `NOVI Twitch${i > 1 ? ` (${i})` : ''}`); try { await fs.mkdir(d); root = d } catch (e: any) { if (e.code !== 'EEXIST') throw e } }
+  for (let i = 1; !root; i++) { const d = path.join(to.dir!, `NOVI Studio${i > 1 ? ` (${i})` : ''}`); try { await fs.mkdir(d); root = d } catch (e: any) { if (e.code !== 'EEXIST') throw e } }
   try { for (const f of all) { check(ctx); const d = path.join(root, f.to); await fs.mkdir(path.dirname(d), { recursive: true }); await fs.copyFile(f.from, d) } }
   catch (e) { await fs.rm(root, { recursive: true, force: true }).catch(() => {}); throw e }
   return root

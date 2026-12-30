@@ -173,7 +173,7 @@ const edit: Op = async (src, p, dest, ctx) => {
   if (sharpAmount(p)) blur = await sharp(data, { raw: info as any, limitInputPixels: LIMIT }).blur(Math.max(0.7, Math.max(info.width, info.height) / 1600)).raw().toBuffer()
   ctx.progress(0.3); check(ctx)
   let px: Uint8Array = data, ch: number = info.channels
-  if (ch < 3) { const g = await sharp(data, { raw: info as any }).toColourspace('srgb').raw().toBuffer({ resolveWithObject: true }); px = g.data; ch = g.info.channels; blur = undefined }
+  if (ch < 3) { const g = await sharp(data, { raw: info as any, limitInputPixels: LIMIT }).toColourspace('srgb').raw().toBuffer({ resolveWithObject: true }); px = g.data; ch = g.info.channels; blur = undefined }
   applyAdjust(px, ch, p, blur)
   ctx.progress(0.6)
   const out = await encode(sharp(px, { raw: { width: info.width, height: info.height, channels: ch as any }, limitInputPixels: LIMIT }), { format: src.format, quality: 92 }, src.hasAlpha, ctx)
@@ -278,8 +278,8 @@ const redact: Op = async (src, p, dest, ctx) => {
     const cell = Math.max(12, Math.min(width, height) / 5, Math.max(src.width, src.height) / 90)
     const w = Math.max(1, Math.round(width / cell)), h = Math.max(1, Math.round(height / cell))
     // Detail is discarded first by averaging into a few cells; blur is only a smoother way of drawing those cells.
-    const tiny = await sharp(base).extract({ left, top, width, height }).flatten({ background: '#fff' }).resize(w, h, { fit: 'fill', kernel: 'mitchell' }).png().toBuffer()
-    layers.push({ input: await sharp(tiny).resize(width, height, { fit: 'fill', kernel: r.style === 'pixelate' ? 'nearest' : 'cubic' }).png().toBuffer(), left, top })
+    const tiny = await sharp(base, { limitInputPixels: LIMIT }).extract({ left, top, width, height }).flatten({ background: '#fff' }).resize(w, h, { fit: 'fill', kernel: 'mitchell' }).png().toBuffer()
+    layers.push({ input: await sharp(tiny).resize(width, height, { fit: 'fill', kernel: r.style === 'pixelate' ? 'nearest' : 'cubic' }).png().toBuffer(), left, top, limitInputPixels: LIMIT })
   }
   if (!layers.length) throw new UserError('Mark at least one area to hide.')
   ctx.progress(0.5)
@@ -292,7 +292,7 @@ const annotate: Op = async (src, p, dest, ctx) => {
   noteFrames(src, '', ctx)
   const overlay = p.overlays?.[src.path]
   if (!overlay) throw new UserError('Draw something first.')
-  const done = await src.open().composite([{ input: Buffer.from(overlay), left: 0, top: 0 }]).png({ compressionLevel: 1 }).toBuffer()
+  const done = await src.open().composite([{ input: Buffer.from(overlay), left: 0, top: 0, limitInputPixels: LIMIT }]).png({ compressionLevel: 1 }).toBuffer()
   const out = await encode(sharp(done, { limitInputPixels: LIMIT }), { format: src.format, quality: 92 }, src.hasAlpha, ctx)
   return save(src, dest, 'annotated', src.format, out, true, ctx)
 }
@@ -303,7 +303,7 @@ export async function renderBg(src: Source, p: any, ctx: Ctx, maxEdge = Infinity
   const k = Math.min(1, maxEdge / Math.max(src.width, src.height))
   const w = Math.max(1, Math.round(src.width * k)), h = Math.max(1, Math.round(src.height * k))
   let subject = src.open()
-  if (k < 1) subject = sharp(await subject.resize(w, h, { fit: 'fill' }).png({ compressionLevel: 1 }).toBuffer())
+  if (k < 1) subject = sharp(await subject.resize(w, h, { fit: 'fill' }).png({ compressionLevel: 1 }).toBuffer(), { limitInputPixels: LIMIT })
   let buf: Buffer
   let clear = src.hasAlpha
   if (p.removeBg) {
@@ -321,7 +321,7 @@ export async function renderBg(src: Source, p: any, ctx: Ctx, maxEdge = Infinity
   const edge = Math.max(w, h)
   const radius = Math.round((p.radius / 100) * Math.min(w, h) * 0.5)
   if (radius > 0 && !p.removeBg)
-    buf = await sharp(buf).composite([{ input: Buffer.from(`<svg width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="${radius}"/></svg>`), blend: 'dest-in' }]).png({ compressionLevel: 1 }).toBuffer()
+    buf = await sharp(buf, { limitInputPixels: LIMIT }).composite([{ input: Buffer.from(`<svg width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="${radius}"/></svg>`), blend: 'dest-in', limitInputPixels: LIMIT }]).png({ compressionLevel: 1 }).toBuffer()
   const pad = Math.round((p.padding / 100) * edge)
   let W = w + pad * 2, H = h + pad * 2
   if (p.ratio) { if (W / H < p.ratio) W = Math.round(H * p.ratio); else H = Math.round(W / p.ratio) }
@@ -332,20 +332,20 @@ export async function renderBg(src: Source, p: any, ctx: Ctx, maxEdge = Infinity
   if (type === 'image') {
     if (!p.imagePath) throw new UserError('Choose a background image.')
     bg = (await load(p.imagePath)).open().resize(W, H, { fit: 'cover' })
-    if (p.bgBlur) bg = sharp(await bg.png({ compressionLevel: 1 }).toBuffer()).blur(Math.max(0.5, (p.bgBlur / 100) * Math.max(W, H) * 0.04))
+    if (p.bgBlur) bg = sharp(await bg.png({ compressionLevel: 1 }).toBuffer(), { limitInputPixels: LIMIT }).blur(Math.max(0.5, (p.bgBlur / 100) * Math.max(W, H) * 0.04))
   } else if (type === 'gradient')
     bg = sharp(Buffer.from(`<svg width="${W}" height="${H}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${p.color}"/><stop offset="1" stop-color="${p.color2}"/></linearGradient></defs><rect width="${W}" height="${H}" fill="url(#g)"/></svg>`), { limitInputPixels: LIMIT })
-  else bg = sharp({ create: { width: W, height: H, channels: 4, background: type === 'none' ? { r: 0, g: 0, b: 0, alpha: 0 } : p.color } })
+  else bg = sharp({ create: { width: W, height: H, channels: 4, background: type === 'none' ? { r: 0, g: 0, b: 0, alpha: 0 } : p.color }, limitInputPixels: LIMIT })
 
   const layers: OverlayOptions[] = []
   if (p.shadow > 0) {
     const sigma = Math.max(0.5, edge * 0.018), a = (p.shadow / 100) * 0.6, dy = Math.round(edge * 0.012)
-    const silhouette = await sharp(buf).extractChannel(3).raw().toBuffer()
+    const silhouette = await sharp(buf, { limitInputPixels: LIMIT }).extractChannel(3).raw().toBuffer()
     const sh = Buffer.alloc(W * H * 4)
     for (let y = 0; y < h; y++) { const Y = y + top + dy; if (Y < 0 || Y >= H) continue; for (let x = 0; x < w; x++) sh[(Y * W + x + left) * 4 + 3] = silhouette[y * w + x] * a }
-    layers.push({ input: await sharp(sh, { raw: { width: W, height: H, channels: 4 }, limitInputPixels: LIMIT }).blur(sigma).png({ compressionLevel: 1 }).toBuffer() })
+    layers.push({ input: await sharp(sh, { raw: { width: W, height: H, channels: 4 }, limitInputPixels: LIMIT }).blur(sigma).png({ compressionLevel: 1 }).toBuffer(), limitInputPixels: LIMIT })
   }
-  layers.push({ input: buf, left, top })
+  layers.push({ input: buf, left, top, limitInputPixels: LIMIT })
   const img = sharp(await bg.ensureAlpha().composite(layers).png({ compressionLevel: 1 }).toBuffer(), { limitInputPixels: LIMIT })
   return { img, hasAlpha: type === 'none' && (clear || pad > 0 || !!p.ratio || radius > 0) }
 }

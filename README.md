@@ -74,7 +74,7 @@ The hold tests feed simulated pointer messages. `test/viewers.mjs`, `test/fullsc
 - Windows itself needs Microsoft's HEVC Video Extensions to open HEIC files. NOVI reads and writes them without it.
 - HDR video becomes standard dynamic range when it is re-encoded. High bit depth images are saved at 8 bits per channel.
 - Animated GIF and WEBP keep their frames for resize, compress and conversion to WEBP. Other tools use the first frame.
-- TWITCH follows Twitch's own rules: emotes are 28, 56 and 112 px (PNG, or GIF with at most 60 frames and 512 KB), badges are 18, 36 and 72 px PNG under 25 KB. Twitch takes no moving badges, so a GIF gives one chosen frame. Longer animations lose frames but keep their length. Twitch still checks what an emote shows.
+- STUDIO makes emotes and badges: emotes are 28, 56 and 112 px (PNG, or GIF with at most 60 frames and 512 KB), badges are 18, 36 and 72 px PNG under 25 KB. Badges cannot move, so a GIF gives one chosen frame. Longer animations lose frames but keep their length. The site you upload to still checks what an emote shows.
 - BMP and GIF have no editable metadata. Layers and extra pages in TIFF are not kept.
 - NOVI rests while a program fills a screen: it closes its hidden windows after 20 seconds, looks at the mouse less often and asks Windows to run it economically. Exports run at a lower priority.
 - The wheel starts at 40% of its full size and can be set from 30% to 130%. Below 60% the petals show only their signs, and the middle names the one you point at.

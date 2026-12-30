@@ -10,7 +10,7 @@ import { cropRect, targetSize } from './image'
 
 export interface VSource {
   path: string; format: string; width: number; height: number; duration: number; fps: number
-  vcodec: string; acodec?: string; hdr: boolean; bitrate: number; size: number; vfr: boolean
+  vcodec: string; acodec?: string; acodecs: string[]; hdr: boolean; bitrate: number; size: number; vfr: boolean
   matrix?: string // how to read the colors when the file does not say
 }
 
@@ -48,6 +48,7 @@ export async function probe(file: string): Promise<VSource> {
   return {
     path: file, format: container(extOf(file), j.format.format_name), width: rot ? h : w, height: rot ? w : h, duration,
     fps: avg || r || 30, vfr: !!avg && !!r && Math.abs(avg - r) / r > 0.02, vcodec: v.codec_name, acodec: a?.codec_name,
+    acodecs: j.streams.filter((s: any) => s.codec_type === 'audio').map((s: any) => s.codec_name ?? 'unknown'),
     hdr: ['smpte2084', 'arib-std-b67'].includes(v.color_transfer), size, bitrate: duration ? (size * 8) / duration : 0, matrix,
   }
 }
@@ -162,7 +163,7 @@ const crop = reencode('cropped', (s, p) => {
 })
 
 const compressEnc = (s: VSource, p: any): { enc: Enc; vf: string[] } => {
-  const format = p.codec === 'vp9' && !['webm', 'mkv'].includes(s.format) ? 'webm' : p.codec && p.codec !== 'vp9' && ['webm', 'avi'].includes(s.format) && p.codec !== 'auto' ? 'mp4' : outFormat(s)
+  const format = p.codec === 'vp9' && !['webm', 'mkv'].includes(s.format) ? 'webm' : p.codec && p.codec !== 'vp9' && ['webm', 'avi'].includes(s.format) && p.codec !== 'auto' ? 'mp4' : p.codec === 'av1' && s.format === 'mov' ? 'mp4' : outFormat(s) // MOV cannot hold AV1
   const abitrate = p.abitrate ?? 128000
   let vbitrate = p.vbitrate
   if (p.targetBytes) {
@@ -255,7 +256,7 @@ const convert: Op = async (s, p, dest, ctx) => {
     return produce(s.path, dest, '', 'gif', (tmp) => makeGif(s, { fps: p.fps ?? 15, width: p.width ?? 640 }, tmp, ctx))
   }
   // Same codecs, new container: copying is instant and loses nothing.
-  const copy = (!p.codec || p.codec === 'auto') && canCopy(format, s.vcodec, s.acodec)
+  const copy = (!p.codec || p.codec === 'auto') && canCopy(format, s.vcodec, s.acodecs)
   return produce(s.path, dest, '', FORMAT_EXT[format] ?? format, (tmp) =>
     render(s, { copy, enc: { format, codec: p.codec, quality: p.quality ?? 82, abitrate: 192000 }, post: copy && s.vcodec === 'hevc' && format !== 'mkv' ? ['-tag:v', 'hvc1'] : [] }, tmp, ctx))
 }
@@ -370,7 +371,7 @@ export async function probeVideo(file: string): Promise<Omit<FileInfo, 'id' | 'p
   const s = await probe(file)
   let out = await grab(s, Math.min(s.duration * 0.1, 10), 480)
   if (!out.length) out = await grab(s, 0, 480)
-  return { format: s.format, width: s.width, height: s.height, duration: s.duration, fps: s.fps, vcodec: s.vcodec, acodec: s.acodec, hdr: s.hdr, thumb: out.length ? 'data:image/jpeg;base64,' + out.toString('base64') : undefined }
+  return { format: s.format, width: s.width, height: s.height, duration: s.duration, fps: s.fps, vcodec: s.vcodec, acodec: s.acodec, acodecs: s.acodecs, hdr: s.hdr, thumb: out.length ? 'data:image/jpeg;base64,' + out.toString('base64') : undefined }
 }
 
 /** Evenly spaced frames for the timeline. */
